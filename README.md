@@ -1,118 +1,60 @@
-# llama.cpp
+# whittle-llama.cpp
 
-> [!IMPORTANT]
-> **This is whittle-llama.cpp: llama.cpp with Whittle's ternary-grouped weights (WTG) on the CPU and Metal.**
-> Use the **`whittle` branch** (the default); `master` is upstream llama.cpp, unchanged, kept for syncing.
->
-> ```sh
-> git clone --branch whittle git@github.com:literal-labs/whittle-llama.cpp.git && cd whittle-llama.cpp
-> cmake -B build && cmake --build build --config Release -j --target llama-cli llama-bench llama-whittle-logits
-> python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke   # a check, minutes
-> python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf           # the numbers, on mains
-> ```
->
-> The model: `whittle-9b-WTG.gguf` in the [whittle-9b folder](https://drive.google.com/drive/folders/1s96BQENZaywrfhd3gIq7ri4faiXwD65X) (internal for now). Everything about
-> the format, its correctness, its speed and profiling it on a Mac or an iPhone: [docs/whittle.md](docs/whittle.md).
-> The rest of this README is upstream's.
+[llama.cpp](https://github.com/ggml-org/llama.cpp) with Whittle's ternary-grouped weights (WTG) on the CPU and
+on Metal: Whittle 9B (Qwen3.5-9B with every linear layer's weights in {-1, 0, +1}) runs in `llama-cli`,
+`llama-server` and `llama-bench` as one 2.5 GB GGUF. Internal for now.
 
-![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
+**Use the `whittle` branch** (the default). `master` is upstream llama.cpp, unchanged, kept for syncing.
 
-<div align="center">
+## Get it and build it
 
-<b>LLM inference in C/C++</b>
-
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Release](https://img.shields.io/github/v/release/ggml-org/llama.cpp?filter=v*&color=brightgreen)](https://github.com/ggml-org/llama.cpp/releases?q=tag:v1)
-[![Nightly](https://img.shields.io/github/v/release/ggml-org/llama.cpp?label=nightly&filter=b*&color=orange)](https://github.com/ggml-org/llama.cpp/releases?q=b)
-[![Server](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/server.yml?label=Server)](https://github.com/ggml-org/llama.cpp/actions/workflows/server.yml)
-[![Docker](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/docker.yml?label=Docker)](https://github.com/ggml-org/llama.cpp/actions/workflows/docker.yml)
-[![Winget](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/winget.yml?label=Winget)](https://github.com/ggml-org/llama.cpp/actions/workflows/winget.yml)
-
-[v1.0.0](https://huggingface.co/blog/ggml-org/llama-cpp-v1) / [ggml](https://github.com/ggml-org/ggml) / [ops](https://github.com/ggml-org/llama.cpp/blob/master/docs/ops.md) / [maintainer PRs](https://github.com/ggml-org/llama.cpp/pulls?q=is%3Apr%20is%3Aopen%20draft%3AFalse%20(author%3Asanmai%20OR%20author%3Argerganov%20OR%20author%3AKitaitiMakoto%20OR%20author%3Adanbev%20OR%20author%3Aaldehir%20OR%20author%3Amax-krasnyansky%20OR%20author%3ACISC%20OR%20author%3Aggerganov%20OR%20author%3Aam17an%20OR%20author%3Ajhen0409%20OR%20author%3Abartowski1182%20OR%20author%3Anikwen%20OR%20author%3Ahipudding%20OR%20author%3Aravi9%20OR%20author%3AServeurpersoCom%20OR%20author%3Athelittlefireman%20OR%20author%3Apwilkin%20OR%20author%3Areeselevine%20OR%20author%3Angxson%20OR%20author%3Ajeffbolznv%20OR%20author%3Amarty1885%20OR%20author%3A0cc4m%20OR%20author%3ATitaniumtown%20OR%20author%3Aangt%20OR%20author%3AIMbackK%20OR%20author%3Aarthw%20OR%20author%3AJohannesGaessler%20OR%20author%3AORippler%20OR%20author%3Aruixiang63%20OR%20author%3Axctan%20OR%20author%3AmasterFoad%20OR%20author%3Aallozaur%20OR%20author%3AAndreas-Krebbel%20OR%20author%3Ayomaytk%20OR%20author%3Aaendk%20OR%20author%3Awine99%20OR%20author%3Agaugarg-nv%20OR%20author%3Ataronaeo%20OR%20author%3Aforforever73%20OR%20author%3Achaxu01%20OR%20author%3Alhez%20OR%20author%3AAlekseiNikiforovIBM%20OR%20author%3Anetrunnereve%20OR%20author%3Afairydreaming%20OR%20author%3Aynankani)%20sort%3Aupdated-desc) / [dev stats](https://github.com/ggml-org/llama.cpp-dev) / [lib llama API](https://github.com/ggml-org/llama.cpp/issues/9289) / [llama-server REST API](https://github.com/ggml-org/llama.cpp/issues/9291)
-
-</div>
-
-## Description
-
-The main goal of `llama.cpp` is to enable LLM (and MLLM) inference with minimal setup and state-of-the-art performance on a wide range of hardware - locally and in the cloud.
-
-The `llama.cpp` project is built on top of the [ggml](https://github.com/ggml-org/ggml) library.
-
-## Quick start
-
-A few options to get `llama.cpp` installed on your machine:
-
-```bash
-# curl
-curl -LsSf https://llama.app/install.sh | sh
-
-# powershell
-irm https://llama.app/install.ps1 | iex
-```
-
-- Visit https://llama.app and follow the instructions
-- Run with Docker - see our [Docker documentation](docs/docker.md)
-- Download pre-built binaries from the [releases page](https://github.com/ggml-org/llama.cpp/releases)
-- Build from source by cloning this repository - check out [our build guide](docs/build.md)
-
-Once installed:
+Needs an Apple-silicon Mac with the Xcode command-line tools and CMake (`brew install cmake`).
 
 ```sh
-# Download and run a model directly from Hugging Face
-llama cli -hf ggml-org/Qwen3.5-0.8B-GGUF
-
-# Launch OpenAI-compatible API server
-llama serve -hf ggml-org/Qwen3.5-0.8B-GGUF
+git clone --branch whittle git@github.com:literal-labs/whittle-llama.cpp.git && cd whittle-llama.cpp
+cmake -B build && cmake --build build --config Release -j --target llama-cli llama-server llama-bench llama-whittle-logits
 ```
 
-<table align="center">
-    <tr>
-        <td align="center" width=50%>
-            <img width="1310" height="888" alt="VLM session with `llama cli`" src="https://github.com/user-attachments/assets/88726b48-1713-48aa-a525-95a02e78afc4" />
-            <i>VLM session with <b>llama cli</b></i>
-        </td>
-        <td align="center">
-            <img width="1392" height="958" alt="Llama Chat, the built-in chat app, against `llama serve` running Qwen 3.6" src="https://github.com/user-attachments/assets/b402f972-2e32-4def-8771-8d849f08cf2e" />
-            <i>Llama Chat, the built-in chat app, against <b>llama serve</b></i>
-        </td>
-    </tr>
-<table>
+## The model
 
-## Documentation
+`whittle-9b-WTG.gguf` (2.53 GB, sha256 `ae3e5afda6c3788643553b6b838082b4813f98e041582ae71ac8f0e7bfd86b4c`) is in
+the [whittle-9b folder](https://drive.google.com/drive/folders/1s96BQENZaywrfhd3gIq7ri4faiXwD65X) on the
+Literal Labs Share drive, with a `SHA256SUMS` (`shasum -a 256 -c SHA256SUMS`). Put it in `~/whittle-bench/models/`.
+`convert_whittlebin_to_gguf.py` makes it from a `.whittlebin` ([docs/whittle.md](docs/whittle.md)).
 
-#### Tools
+## Run it
 
-- [cli](tools/cli/README.md)
-- [completion](tools/completion/README.md)
-- [server](tools/server/README.md)
-- [Text-to-speech (TTS) models](docs/multimodal/tts.md)
-- [GBNF grammars](grammars/README.md)
+```sh
+build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1
+build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1                                            # OpenAI-compatible, http://localhost:8080
+```
 
-#### Development
+## Measure it
 
-- [How to build](docs/build.md)
-- [Running on Docker](docs/docker.md)
-- [Build on Android](docs/android.md)
-- [Multi-GPU usage](docs/multi-gpu.md)
-- [Performance troubleshooting](docs/development/token_generation_performance_tips.md)
-- [GGML tips & tricks](https://github.com/ggml-org/llama.cpp/wiki/GGML-Tips-&-Tricks)
-- [XCFramework](docs/xcframework.md)
-- [Completions](docs/completions.md)
-- [Models](docs/models.md)
-- [Release process](docs/release.md)
+On a Mac, one command checks the output against a stored reference and runs the standard numbers (tg128,
+pp512, time to first token from 128 to 4,096 tokens, decode at 4k, peak memory, and energy per token with
+`brew install macmon`):
 
-## Contributing
+```sh
+python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke   # a check, minutes, battery is fine
+python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf           # about 15 min, on mains, Mac left alone
+python3 scripts/whittle-bench.py --model ... --baseline Qwen3.5-9B-BF16.gguf                  # + the model it was made from
+```
 
-- Contributors can open PRs
-- Collaborators will be invited based on contributions
-- Maintainers can push to branches in the `llama.cpp` repo and merge PRs into the `master` branch
-- Any help with managing issues, PRs and projects is very appreciated!
-- Read the [CONTRIBUTING.md](CONTRIBUTING.md) for more information
+Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` with every number as a row and
+the Mac's spec in `device.csv`. Send the whole folder back.
 
-## Acknowledgements
+On an iPhone, the [Whittle engine](https://github.com/literal-labs/whittle-engine)'s iPhone bench builds this
+fork's `llama-bench` into its app (`ios/iphone_setup.sh --with-llama-cpp`) and measures the GGUF beside the
+engine on the same phone.
 
-- [yhirose/cpp-httplib](https://github.com/yhirose/cpp-httplib) - Single-header HTTP server, used by `llama-server` - MIT license
-- [nothings/stb](https://github.com/nothings/stb) - Single-header image format decoder, used by multimodal subsystem - Public domain
-- [nlohmann/json](https://github.com/nlohmann/json) - Single-header JSON library, used by various tools/examples - MIT License
-- [mackron/miniaudio](https://github.com/mackron/miniaudio) - Single-header audio format decoder, used by multimodal subsystem - Public domain
-- [sheredom/subprocess.h](https://github.com/sheredom/subprocess.h) - Single-header process launching solution for C and C++ - Public domain
+## More
+
+[docs/whittle.md](docs/whittle.md): the format, how it is checked against the Whittle engine, the speed on an M5
+and an iPhone 17 Pro, the kernels, and what is not done yet. Everything else is llama.cpp's own:
+[upstream README](https://github.com/ggml-org/llama.cpp/blob/master/README.md), [docs/](docs/).
+
+## Licence
+
+MIT, as llama.cpp (`LICENSE`).
