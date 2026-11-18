@@ -1439,6 +1439,7 @@ void llm_graph_result::reset() {
     inputs.clear();
     fused_nodes.clear();
     hdmd_inputs.clear();
+    wtg_inputs.clear();
 
     const size_t meta_size = ggml_tensor_overhead()*max_nodes + ggml_graph_overhead_custom(max_nodes, false);
     if (meta_size != buf_compute_meta_size) {
@@ -1618,6 +1619,16 @@ ggml_tensor * llm_graph_context::build_cvec(
     return cvec->apply_to(ctx0, cur, il);
 }
 
+ggml_tensor * llm_graph_context::build_wtg_input(ggml_tensor * cur) const {
+    const auto it = res->wtg_inputs.find(cur);
+    if (it != res->wtg_inputs.end()) {
+        return it->second;
+    }
+    ggml_tensor * x = ggml_cast(ctx0, ggml_is_contiguous(cur) ? cur : ggml_cont(ctx0, cur), GGML_TYPE_WTG_A);
+    res->wtg_inputs[cur] = x;
+    return x;
+}
+
 ggml_tensor * llm_graph_context::build_hadamard_input(
           ggml_tensor * w,
           ggml_tensor * cur) const {
@@ -1680,12 +1691,36 @@ ggml_tensor * llm_graph_context::build_rope_indexer(ggml_tensor * cur, ggml_tens
     return rp.n_rot > 0 && rp.n_offs > 0 ? ggml_rope_set_offset(res, rp.n_offs) : res;
 }
 
+ggml_tensor * llm_graph_context::build_whittle_head(
+          ggml_tensor * w,
+          ggml_tensor * cur,
+          ggml_tensor * w_s) const {
+    ggml_tensor * logits = build_lora_mm(w, cur, w_s);
+    if (!model.output_plane || w != model.output) {
+        return logits;
+    }
+    const int64_t n_vocab   = logits->ne[0];
+    const int64_t n_outputs = logits->ne[1];
+    const int64_t n_plane   = model.output_plane->ne[1];
+    GGML_ASSERT(model.output_plane_rows && model.output_plane_rows->ne[0] == n_plane);
+
+    // scatter the plane into zeros, add, and round the sum to bf16
+    ggml_tensor * plane = ggml_mul_mat(ctx0, model.output_plane, build_wtg_input(cur));
+    ggml_tensor * z = ggml_fill(ctx0, ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, n_vocab, n_outputs), 0.0f);
+    z = ggml_set_rows(ctx0, z,
+            ggml_reshape_3d(ctx0, plane, 1, n_plane, n_outputs),
+            ggml_reshape_3d(ctx0, model.output_plane_rows, n_plane, 1, 1));
+    logits = ggml_add(ctx0, logits, ggml_reshape_2d(ctx0, z, n_vocab, n_outputs));
+    logits = ggml_cast(ctx0, ggml_cast(ctx0, logits, GGML_TYPE_BF16), GGML_TYPE_F32);
+    return logits;
+}
+
 ggml_tensor * llm_graph_context::build_lora_mm(
           ggml_tensor * w,
           ggml_tensor * cur,
           ggml_tensor * w_s) const {
     // a Hadamard-folded weight reads the transformed input; a LoRA delta lives in the primal basis and reads `cur`
-    ggml_tensor * cur_mm = build_hadamard_input(w, cur);
+    ggml_tensor * cur_mm = w->type == GGML_TYPE_WTG ? build_wtg_input(cur) : build_hadamard_input(w, cur);
     ggml_tensor * res = ggml_mul_mat(ctx0, w, cur_mm);
 
     if (prec_policy) {

@@ -108,6 +108,11 @@ GGML_API size_t quantize_mxfp4(const float * GGML_RESTRICT src, void * GGML_REST
 GGML_API size_t quantize_nvfp4(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrows, int64_t n_per_row, const float * imatrix);
 GGML_API size_t quantize_f8_e4m3(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrows, int64_t n_per_row, const float * imatrix);
 
+// Whittle ternary-grouped: the input's rotation and code (whole rows: k is a row's length), and lookups
+GGML_API void quantize_row_wtg_a_ref(const float * GGML_RESTRICT x, block_wtg_a * GGML_RESTRICT y, int64_t k);
+GGML_API void dequantize_row_wtg_e(const block_wtg_e * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k);
+GGML_API extern const uint32_t ggml_wtg_signs[QK_WTG / 32]; // bit j of word i set where sign 32 i + j is -1
+
 GGML_API void iq2xs_init_impl(enum ggml_type type);
 GGML_API void iq2xs_free_impl(enum ggml_type type);
 GGML_API void iq3xs_init_impl(int grid_size);

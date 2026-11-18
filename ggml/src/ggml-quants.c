@@ -5394,6 +5394,125 @@ static bool validate_e_e8m0(uint8_t e, size_t i) {
         } \
     }
 
+
+// ---------------------------------------------------------------- Whittle ternary-grouped (WTG) --
+// See ggml-common.h. Every step below is written in the order the reference engine runs it, so the
+// rotation, the code and the integer dot are bit for bit the trainer's served arithmetic.
+
+// The block rotation's signs: torch.randint(0, 2, (512,), generator=manual_seed(2)) * 2 - 1, as the
+// trainer draws them. Bit j of word i is set where sign 32 i + j is -1.
+const uint32_t ggml_wtg_signs[QK_WTG / 32] = {
+    0x8e3c0559, 0x707f878d, 0x7febc391, 0x9d5c26dd, 0x99428781, 0x71cc4337, 0x500d2165, 0xbc5887e1,
+    0x1eae4c07, 0x2fe2a364, 0x94287e90, 0xa4e664f9, 0x563e00db, 0xde78c38b, 0xe2af2d64, 0x519da441,
+};
+
+static inline float wtg_sign(int i) {
+    return (ggml_wtg_signs[i >> 5] >> (i & 31)) & 1 ? -1.0f : 1.0f;
+}
+
+// round to bf16, nearest even (NaN passes through)
+static inline float wtg_rbf(float x) {
+    uint32_t u;
+    memcpy(&u, &x, 4);
+    if ((u & 0x7fffffffu) > 0x7f800000u) {
+        return x;
+    }
+    u += 0x7fffu + ((u >> 16) & 1u);
+    u &= 0xffff0000u;
+    memcpy(&x, &u, 4);
+    return x;
+}
+
+// bf16(c * FWHT(s . bf16(x))) for one 512-block; c = bf16(1/sqrt(512))
+static void wtg_rotate(const float * GGML_RESTRICT x, float * GGML_RESTRICT buf) {
+    const float c = 0.044189453125f; // bf16(1/sqrt(512))
+    for (int i = 0; i < QK_WTG; i++) {
+        buf[i] = wtg_rbf(x[i]) * wtg_sign(i);
+    }
+    for (int h = 1; h < QK_WTG; h <<= 1) {
+        for (int i = 0; i < QK_WTG; i += h << 1) {
+            for (int j = i; j < i + h; j++) {
+                const float a = buf[j], b = buf[j + h];
+                buf[j]     = a + b;
+                buf[j + h] = a - b;
+            }
+        }
+    }
+    for (int i = 0; i < QK_WTG; i++) {
+        buf[i] = wtg_rbf(buf[i] * c);
+    }
+}
+
+// k is a whole row: the code's scale is the row's. The rotation runs twice (once for the scale, once
+// for the code) rather than holding the row; it is deterministic, so both passes see the same values.
+void quantize_row_wtg_a_ref(const float * GGML_RESTRICT x, block_wtg_a * GGML_RESTRICT y, int64_t k) {
+    assert(k % QK_WTG == 0);
+    const int64_t nb = k / QK_WTG;
+    float buf[QK_WTG];
+    float ss = 0.0f;
+    for (int64_t b = 0; b < nb; b++) {
+        wtg_rotate(x + b * QK_WTG, buf);
+        for (int i = 0; i < QK_WTG; i++) {
+            ss += buf[i] * buf[i];
+        }
+    }
+    const float s = ss > 0.0f ? (6.0f * sqrtf(ss / (float) k)) / 127.0f : 1.0f;
+    for (int64_t b = 0; b < nb; b++) {
+        wtg_rotate(x + b * QK_WTG, buf);
+        y[b].s = s;
+        y[b].pad[0] = y[b].pad[1] = y[b].pad[2] = 0.0f;
+        for (int i = 0; i < QK_WTG; i++) {
+            float qv = rintf(buf[i] / s);
+            qv = qv > 127.0f ? 127.0f : qv < -127.0f ? -127.0f : qv;
+            y[b].q[i] = (int8_t) qv;
+        }
+        for (int c = 0; c < QK_WTG / 32; c++) {
+            uint32_t w[8] = { 0 };
+            for (int j = 0; j < 32; j++) {
+                const int q = y[b].q[32 * c + j], a = q < 0 ? -q : q;
+                w[0] |= (uint32_t) (q < 0) << j;
+                for (int bb = 0; bb < 7; bb++) {
+                    w[1 + bb] |= (uint32_t) ((a >> bb) & 1) << j;
+                }
+            }
+            memcpy(y[b].pl[c], w, sizeof(w));
+        }
+    }
+}
+
+// an embedding row, rotated back: x_j = sum_k y_k R[j,k], R = diag(s) H / sqrt(512) at f32, a sequential
+// fma over k = 0..511, rounded to bf16. That is the arithmetic the trainer renders its bf16 table with,
+// so the row equals that table bit for bit (a butterfly lands on the other side of a bf16 tie at ~2e-4
+// of values).
+void dequantize_row_wtg_e(const block_wtg_e * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
+    assert(k % QK_WTG == 0);
+    const float c = 1.0f / sqrtf((float) QK_WTG);
+    float v[QK_WTG], acc[QK_WTG], cs[QK_WTG];
+    for (int j = 0; j < QK_WTG; j++) {
+        cs[j] = c * wtg_sign(j);
+    }
+    for (int64_t b = 0; b < k / QK_WTG; b++) {
+        for (int w = 0; w < QK_WTG / 32; w++) {
+            const uint32_t p = x[b].pn[2 * w], n = x[b].pn[2 * w + 1];
+            const float gs = x[b].gs[w / 4];
+            for (int j = 0; j < 32; j++) {
+                v[32 * w + j] = (float) ((int) ((p >> j) & 1u) - (int) ((n >> j) & 1u)) * gs;
+            }
+        }
+        for (int j = 0; j < QK_WTG; j++) {
+            acc[j] = 0.0f;
+        }
+        for (int kk = 0; kk < QK_WTG; kk++) {
+            for (int j = 0; j < QK_WTG; j++) {
+                acc[j] = fmaf(v[kk], (__builtin_popcount((unsigned) (j & kk)) & 1) ? -cs[j] : cs[j], acc[j]);
+            }
+        }
+        for (int j = 0; j < QK_WTG; j++) {
+            y[b * QK_WTG + j] = wtg_rbf(acc[j]);
+        }
+    }
+}
+
 bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbytes) {
     if (type < 0 || type >= GGML_TYPE_COUNT) {
         fprintf(stderr, "%s: invalid type %d\n", __func__, type);
@@ -5554,6 +5673,38 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
                 // TODO: validate each unsigned E4M3 scale; NaN encodings and scales with the sign bit set are invalid.
                 GGML_UNUSED(data);
                 GGML_UNUSED(nb);
+            } break;
+        case GGML_TYPE_WTG:
+            {
+                const block_wtg * q = (const block_wtg *) data;
+                for (size_t i = 0; i < nb; ++i) {
+                    if (!isfinite(q[i].g)) {
+                        fprintf(stderr, "%s: invalid row scale in block %zu of a WTG row\n", __func__, i);
+                        return false;
+                    }
+                }
+            } break;
+        case GGML_TYPE_WTG_A:
+            {
+                const block_wtg_a * q = (const block_wtg_a *) data;
+                for (size_t i = 0; i < nb; ++i) {
+                    if (!isfinite(q[i].s)) {
+                        fprintf(stderr, "%s: invalid code scale in block %zu of a WTG_A row\n", __func__, i);
+                        return false;
+                    }
+                }
+            } break;
+        case GGML_TYPE_WTG_E:
+            {
+                const block_wtg_e * q = (const block_wtg_e *) data;
+                for (size_t i = 0; i < nb; ++i) {
+                    for (int g = 0; g < QK_WTG / 128; ++g) {
+                        if (!isfinite(q[i].gs[g])) {
+                            fprintf(stderr, "%s: invalid group scale in block %zu of a WTG_E row\n", __func__, i);
+                            return false;
+                        }
+                    }
+                }
             } break;
         case GGML_TYPE_F8_E4M3:
             {

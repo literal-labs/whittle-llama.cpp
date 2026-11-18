@@ -299,6 +299,14 @@ static const struct ggml_type_traits_cpu type_traits_cpu[GGML_TYPE_COUNT] = {
         .vec_dot_type             = GGML_TYPE_Q8_0,
         .nrows                    = 1,
     },
+    [GGML_TYPE_WTG] = {
+        .vec_dot                  = ggml_vec_dot_wtg_wtg_a,
+        .vec_dot_type             = GGML_TYPE_WTG_A,
+        .nrows                    = 1,
+    },
+    [GGML_TYPE_WTG_A] = {
+        .from_float               = quantize_row_wtg_a,
+    },
     [GGML_TYPE_F8_E4M3] = {
         .from_float               = quantize_row_f8_e4m3,
         .vec_dot                  = ggml_vec_dot_f8_e4m3_f32,
@@ -1365,6 +1373,15 @@ UseGgmlGemm1:;
     #else
         const int64_t bs = ggml_blck_size(vec_dot_type);
 
+        if (vec_dot_type == GGML_TYPE_WTG_A) {
+            // the code's scale is a whole row's, so each thread codes whole rows
+            GGML_ASSERT(!widen);
+            for (int64_t ir = ith; ir < ne11*ne12*ne13; ir += nth) {
+                const int64_t i13 = ir/(ne11*ne12), i12 = (ir/ne11) % ne12, i11 = ir % ne11;
+                from_float((const float *) ((const char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11),
+                           wdata + i13*nbw3 + i12*nbw2 + i11*nbw1, ne10);
+            }
+        } else
         for (int64_t i13 = 0; i13 < ne13; ++i13) {
             for (int64_t i12 = 0; i12 < ne12; ++i12) {
                 for (int64_t i11 = 0; i11 < ne11; ++i11) {

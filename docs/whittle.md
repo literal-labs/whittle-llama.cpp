@@ -1,0 +1,88 @@
+# Whittle ternary-grouped models
+
+This fork runs Whittle's ternary Qwen3.5 models (weight format "ternary-grouped") in llama.cpp, on the
+CPU and on Metal. A model ships as a `.whittlebin`. `convert_whittlebin_to_gguf.py` turns it into a GGUF:
+
+```sh
+python convert_whittlebin_to_gguf.py model.whittlebin --hf-dir <Qwen3.5 dir> --outfile model.gguf [--name "Whittle 9B"]
+llama-cli -m model.gguf -ngl 99 -fa 1
+llama-cli -m model.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
+```
+
+`--hf-dir` holds `config.json`, `tokenizer.json` and `tokenizer_config.json`, the model's own or its base
+model's (Qwen/Qwen3.5-9B for a 9B). The converter needs the packages in `requirements/requirements-convert_hf_to_gguf.txt`.
+
+## The format
+
+A linear's served arithmetic (exact, integer):
+
+```
+xr = bf16(c * FWHT_512(s . bf16(x)))      per 512-block of the input; s fixed signs, c = bf16(1/sqrt(512))
+sx = 6 * sqrt(sum(xr^2) / K) / 127,  q = clamp(rint(xr / sx), -127, 127)       one scale per row
+y  = bf16(f32(sum_g L[g] * sum_{k in g} q[k] * T[k]) * sx * gw)                  T in {-1, 0, +1}
+```
+
+Three ggml types carry it (`ggml/src/ggml-common.h`):
+
+| type | holds | bits a weight |
+|---|---|---|
+| `WTG` | the ternary weights as (P, N) masks per 32 inputs, a level `L` per 128, the row scale `gw` | 2.125 |
+| `WTG_A` | an input's code: `sx`, the int8 `q`, and `q` as bit-planes (for popcount GEMVs) | (activations only) |
+| `WTG_E` | the embedding, ternary in the rotated basis with a scale per 128; a lookup rotates it back | 2.25 |
+
+The graph codes each linear's input once (`build_wtg_input`, a `CPY` to `WTG_A`), so the linears that read
+the same input share the code. The head adds a second ternary head (the plane) on 32,768 vocabulary
+rows, in bf16 (`build_whittle_head`). `WTG` has no `to_float`, so no backend can dequantize it and multiply
+it by an input that has not been rotated.
+
+## Correctness
+
+- **Per linear, CPU:** bit-identical to the reference engine (1,024 outputs at K = 4,096 and 12,288). The
+  embedding lookup is bit-identical too (CPU and Metal).
+- **End to end, 126 tokens of fixed text, every position's logits.** Every row compares with the reference engine:
+
+  | this fork | reference engine | argmax | KL mean | KL max |
+  |---|---|---|---|---|
+  | CPU | CPU | 125/126 | 1.8e-3 | 3.1e-2 |
+  | Metal | Metal | 126/126 | 1.8e-3 | 1.4e-2 |
+  | (the engine's own Metal) | CPU | 124/126 | 2.8e-3 | 6.6e-2 |
+
+  The rest of the model (norms, attention, DeltaNet) sums in llama.cpp's own orders. The CPU rows come
+  from a build without Metal: in a Metal build, `-ngl 0` still offloads large batches to the GPU. On Metal, the code's
+  scale sums the squares in parallel, so it can differ from the CPU's in its last bit. The engine does the same.
+- **Greedy:** identical to the engine on the CPU for 64/64 tokens on two prompts and 20/20 to EOS on a
+  chat prompt. A third prompt diverges at token 40, on a near-tie.
+
+### Checking it yourself
+
+`llama-whittle-logits` (`examples/whittle-logits`) dumps every position's logits for a list of token ids,
+or prints a greedy continuation as ids, so the output can be set beside the Whittle engine's
+(`tg_cli --ids ... --dump` / `--greedy-ids`):
+
+```sh
+IDS=$(llama-whittle-logits -m model.gguf -p "some text" --tokenize)
+llama-whittle-logits -m model.gguf --ids "$IDS" --dump fork.f32 -ngl 99    # -ngl 0 for the CPU
+tg_cli model.whittlebin --ids "$IDS" --dump engine.f32 --metal              # no --metal for the CPU
+python examples/whittle-logits/compare.py engine.f32 fork.f32 --ids "$IDS"
+```
+
+`test-backend-ops -o MUL_MAT` and `-o GET_ROWS` also cover the WTG product and the WTG_E lookup
+against the CPU.
+
+## Speed (M5 MacBook Pro, Metal, on mains)
+
+| | this fork (`llama-bench -fa 1`) | reference engine |
+|---|---|---|
+| decode, tg128 | 42.1 tok/s | 48.5 tok/s |
+| prefill, pp512 | 120.5 tok/s | 1,228 tok/s |
+| decode with MTP 1 (`llama-cli`, greedy) | 50.2 tok/s | |
+
+Prefill runs on the GEMV, 8 rows to a pass over the weights. A matrix-unit GEMM is the next step.
+
+## Not done yet
+
+- A matrix-unit GEMM for prefill on Metal (`kernel_mul_mm_wtg`); the engine's runs at about 10x this one.
+- With MTP, greedy output is not identical to plain greedy. The verify batch's attention and DeltaNet run
+  different kernels from a one-token step, so near-ties can flip. MTP 2 is no faster than none yet.
+- CUDA, Vulkan and other backends: WTG falls back to the CPU there.
+- A GGUF export in the training pipeline, next to the whittlebin one.

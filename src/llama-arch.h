@@ -887,6 +887,8 @@ enum llm_tensor {
     LLM_TENSOR_HRM_Z_L_INIT,
     LLM_TENSOR_FC,
     LLM_TENSOR_D2T,
+    LLM_TENSOR_OUTPUT_PLANE,      // Whittle: a second ternary head on a subset of the vocabulary
+    LLM_TENSOR_OUTPUT_PLANE_ROWS, // Whittle: the vocabulary rows it adds to (I64)
     LLM_TENSOR_DSPARK_MARKOV_W1,
     LLM_TENSOR_DSPARK_MARKOV_W2,
     LLM_TENSOR_DSPARK_CONF_PROJ,

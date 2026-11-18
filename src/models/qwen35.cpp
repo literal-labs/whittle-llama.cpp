@@ -52,6 +52,13 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
         output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, TENSOR_DUPLICATED);
     }
 
+    // Whittle ternary-grouped: the head's plane, on the vocabulary rows output_plane_rows names
+    if (const ggml_tensor * rows = ml.get_tensor_meta(tn(LLM_TENSOR_OUTPUT_PLANE_ROWS).str().c_str())) {
+        const int64_t n_plane = rows->ne[0];
+        output_plane      = create_tensor(tn(LLM_TENSOR_OUTPUT_PLANE, "weight"), { n_embd, n_plane }, 0);
+        output_plane_rows = create_tensor(tn(LLM_TENSOR_OUTPUT_PLANE_ROWS),      { n_plane },         0);
+    }
+
     auto load_block_trunk = [&](int il, int flags) {
         auto & layer = layers[il];
 
@@ -234,7 +241,7 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
     }
 
     // LM head
-    cur = build_lora_mm(model.output, cur, model.output_s);
+    cur = build_whittle_head(model.output, cur, model.output_s);
 
     cb(cur, "result_output", -1);
     res->t_logits = cur;
@@ -484,6 +491,16 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn_linear(
     ggml_tensor * final_output = ggml_reshape_2d(ctx0, attn_out_norm, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
     cb(final_output, "final_output", il);
 
+    // A Whittle ternary-grouped ssm_out reads its input in 512-blocks rotated in the checkpoint's own
+    // (grouped by K head) V order, so its columns cannot be reordered to the tiled order the rest of the
+    // layer uses: put the activation back in grouped order instead.
+    if (model.layers[il].ssm_out->type == GGML_TYPE_WTG && num_v_heads != num_k_heads) {
+        const int64_t rep = num_v_heads / num_k_heads;
+        ggml_tensor * x = ggml_reshape_4d(ctx0, ggml_cont(ctx0, final_output), head_v_dim, num_k_heads, rep, n_seq_tokens * n_seqs);
+        x = ggml_cont(ctx0, ggml_permute(ctx0, x, 0, 2, 1, 3)); // tiled [hd, nk, rep] -> grouped [hd, rep, nk]
+        final_output = ggml_reshape_2d(ctx0, x, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
+    }
+
     // Output projection
     cur = build_lora_mm(model.layers[il].ssm_out, final_output, model.layers[il].ssm_out_s);
     cb(cur, "linear_attn_out", il);
@@ -662,7 +679,7 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     ggml_tensor * head_w = layer.nextn.shared_head_head ? layer.nextn.shared_head_head : model.output;
     ggml_tensor * head_s = layer.nextn.shared_head_head ? layer.nextn.shared_head_head_s : model.output_s;
     GGML_ASSERT(head_w && "QWEN35 MTP: missing LM head (nextn.shared_head_head or model.output)");
-    cur = build_lora_mm(head_w, cur, head_s);
+    cur = build_whittle_head(head_w, cur, head_s);
     cb(cur, "result_output", -1);
 
     res->t_logits = cur;

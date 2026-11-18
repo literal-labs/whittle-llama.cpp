@@ -898,6 +898,11 @@ struct llama_model {
     struct ggml_tensor * fc_in_s = nullptr;
     struct ggml_tensor * d2t = nullptr;  // draft to target vocabulary mapping
 
+    // Whittle ternary-grouped heads: a second ternary head (the plane) added in bf16 on a subset of
+    // the vocabulary, logit = bf16(bf16(head) + bf16(plane))
+    struct ggml_tensor * output_plane      = nullptr;
+    struct ggml_tensor * output_plane_rows = nullptr; // I64 vocabulary ids
+
     // dspark
     struct ggml_tensor * dspark_markov_w1   = nullptr;
     struct ggml_tensor * dspark_markov_w2   = nullptr;

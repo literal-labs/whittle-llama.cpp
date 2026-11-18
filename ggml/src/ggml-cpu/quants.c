@@ -27,6 +27,76 @@ void quantize_row_q1_0(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, in
     quantize_row_q1_0_ref(x, y, k);
 }
 
+void quantize_row_wtg_a(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
+    quantize_row_wtg_a_ref(x, y, k); // k is a whole row (ggml_compute_forward_mul_mat codes WTG_A by rows)
+}
+
+// Whittle ternary-grouped: the exact integer dot of a row's ternary weights (with their levels) and the
+// input's int8 code, then bf16(f32(acc) * sx * gw). n is the whole row.
+void ggml_vec_dot_wtg_wtg_a(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+    assert(n % QK_WTG == 0);
+    assert(nrc == 1);
+    UNUSED(nrc);
+    UNUSED(bx);
+    UNUSED(by);
+    UNUSED(bs);
+
+    const block_wtg   * GGML_RESTRICT x = vx;
+    const block_wtg_a * GGML_RESTRICT y = vy;
+    const int nb = n / QK_WTG;
+
+    int32_t acc = 0;
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
+    static const uint8_t k_idx[2][16] = {
+        { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1 },
+        { 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3 },
+    };
+    static const uint8_t k_bit[16] = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    const uint8x16_t idx_lo = vld1q_u8(k_idx[0]), idx_hi = vld1q_u8(k_idx[1]), bit = vld1q_u8(k_bit);
+    for (int b = 0; b < nb; b++) {
+        const block_wtg * xb = &x[b];
+        const int8_t * q = y[b].q;
+        for (int g = 0; g < QK_WTG / 128; g++) {
+            int32x4_t d = vdupq_n_s32(0);
+            for (int w = 4 * g; w < 4 * g + 4; w++) {
+                const uint8x16_t pv = vreinterpretq_u8_u32(vdupq_n_u32(xb->pn[2 * w]));
+                const uint8x16_t nv = vreinterpretq_u8_u32(vdupq_n_u32(xb->pn[2 * w + 1]));
+                // 0xff (-1) where the bit is set; T = mN - mP
+                const int8x16_t t_lo = vsubq_s8(vreinterpretq_s8_u8(vtstq_u8(vqtbl1q_u8(nv, idx_lo), bit)),
+                                                vreinterpretq_s8_u8(vtstq_u8(vqtbl1q_u8(pv, idx_lo), bit)));
+                const int8x16_t t_hi = vsubq_s8(vreinterpretq_s8_u8(vtstq_u8(vqtbl1q_u8(nv, idx_hi), bit)),
+                                                vreinterpretq_s8_u8(vtstq_u8(vqtbl1q_u8(pv, idx_hi), bit)));
+                d = vdotq_s32(d, t_lo, vld1q_s8(q + 32 * w));
+                d = vdotq_s32(d, t_hi, vld1q_s8(q + 32 * w + 16));
+            }
+            acc += (int32_t) xb->l[g] * vaddvq_s32(d);
+        }
+    }
+#else
+    for (int b = 0; b < nb; b++) {
+        const block_wtg * xb = &x[b];
+        const int8_t * q = y[b].q;
+        for (int w = 0; w < QK_WTG / 32; w++) {
+            const uint32_t p = xb->pn[2 * w], m = xb->pn[2 * w + 1];
+            int32_t d = 0;
+            for (int j = 0; j < 32; j++) {
+                d += ((int32_t) ((p >> j) & 1u) - (int32_t) ((m >> j) & 1u)) * q[32 * w + j];
+            }
+            acc += (int32_t) xb->l[w / 4] * d;
+        }
+    }
+#endif
+    float r = (float) acc * y[0].s * x[0].g;
+    uint32_t u;
+    memcpy(&u, &r, 4);
+    if ((u & 0x7fffffffu) <= 0x7f800000u) { // round to bf16, nearest even
+        u += 0x7fffu + ((u >> 16) & 1u);
+        u &= 0xffff0000u;
+        memcpy(&r, &u, 4);
+    }
+    *s = r;
+}
+
 void quantize_row_q2_0(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
     quantize_row_q2_0_ref(x, y, k);
 }

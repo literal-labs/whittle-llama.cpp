@@ -145,7 +145,8 @@ int ggml_metal_pipeline_max_theads_per_threadgroup(struct ggml_metal_pipeline_wi
     X(UPSCALE,         upscale)        \
     X(ARGSORT,         argsort)        \
     X(POOL,            pool)           \
-    X(MISC,            misc)
+    X(MISC,            misc)           \
+    X(WHITTLE,         whittle)
 
 enum ggml_metal_lib_kind {
 #define X(e, s) GGML_METAL_LIB_##e,
@@ -1907,6 +1908,12 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
         case GGML_OP_SOLVE_TRI:
             return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_F32;
         case GGML_OP_MUL_MAT:
+            if (op->src[0]->type == GGML_TYPE_WTG || op->src[1]->type == GGML_TYPE_WTG_A) {
+                // Whittle ternary-grouped: only on its coded input, as 2-D products
+                return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_WTG && op->src[1]->type == GGML_TYPE_WTG_A &&
+                    ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]) &&
+                    op->src[0]->ne[2] == 1 && op->src[0]->ne[3] == 1 && op->src[1]->ne[2] == 1 && op->src[1]->ne[3] == 1;
+            }
             if (!ggml_metal_supports_mul_mat_src1_prec(op, dev->props.has_tensor)) {
                 return false;
             }
@@ -1933,6 +1940,10 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             {
                 switch (op->src[0]->type) {
                     case GGML_TYPE_F32:
+                        if (op->type == GGML_TYPE_WTG_A) {
+                            return has_simdgroup_reduction && op->op == GGML_OP_CPY &&
+                                ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op);
+                        }
                         switch (op->type) {
                            case GGML_TYPE_F32:
                            case GGML_TYPE_F16:
@@ -1989,7 +2000,11 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
                 };
             }
         case GGML_OP_GET_ROWS:
-            return op->src[0]->type != GGML_TYPE_NVFP4 &&
+            if (op->src[0]->type == GGML_TYPE_WTG_E) {
+                return op->src[0]->ne[3] == 1 && op->src[1]->ne[2] == 1;
+            }
+            return op->src[0]->type != GGML_TYPE_WTG && op->src[0]->type != GGML_TYPE_WTG_A &&
+                   op->src[0]->type != GGML_TYPE_NVFP4 &&
                    op->src[0]->type != GGML_TYPE_TQ1_0 &&
                    op->src[0]->type != GGML_TYPE_F8_E4M3;
         case GGML_OP_SET_ROWS:

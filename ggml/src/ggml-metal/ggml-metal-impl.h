@@ -1070,6 +1070,22 @@ typedef struct {
     uint64_t nb3;
 } ggml_metal_kargs_get_rows;
 
+// Whittle ternary-grouped
+typedef struct {
+    int32_t  ne00;
+    uint64_t nb01;
+    uint64_t nb1;
+} ggml_metal_kargs_wtg_code;
+
+typedef struct {
+    int32_t  ne00;
+    int32_t  ne01;
+    int32_t  ne11;
+    uint64_t nb01;
+    uint64_t nb11;
+    uint64_t nb1;
+} ggml_metal_kargs_mul_mv_wtg;
+
 typedef struct {
     int32_t  nk0;
     int32_t  ne01;

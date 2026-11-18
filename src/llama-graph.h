@@ -991,6 +991,9 @@ public:
 
     std::map<std::pair<const ggml_tensor *, const ggml_tensor *>, ggml_tensor *> hdmd_inputs;
 
+    // Whittle ternary-grouped: each input's code (WTG_A), shared by every WTG linear that reads it
+    std::map<const ggml_tensor *, ggml_tensor *> wtg_inputs;
+
     ggml_context_ptr ctx_compute;
 
     // memory buffers used to evaluate the model
@@ -1119,10 +1122,20 @@ struct llm_graph_context {
              ggml_tensor * cur,
                      int   il) const;
 
+    // Whittle ternary-grouped: the input's rotated int8 code (WTG_A), made once per input
+    ggml_tensor * build_wtg_input(ggml_tensor * cur) const;
+
     // apply the activation-side transform of a Hadamard-folded weight, if any
     ggml_tensor * build_hadamard_input(
               ggml_tensor * w,
               ggml_tensor * cur) const;
+
+    // the LM head; for a Whittle ternary-grouped model, also its plane: bf16(bf16(head) + bf16(plane)) on
+    // the plane's rows (the head's own values are bf16 already, so the other rows are unchanged)
+    ggml_tensor * build_whittle_head(
+              ggml_tensor * w,
+              ggml_tensor * cur,
+              ggml_tensor * w_s) const;
 
     // do mat_mul, while optionally apply lora and per-tensor scale
     ggml_tensor * build_lora_mm(

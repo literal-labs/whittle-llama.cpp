@@ -191,6 +191,39 @@ typedef struct {
 } block_q2_0;
 static_assert(sizeof(block_q2_0) == sizeof(ggml_half) + QK2_0 / 4, "wrong q2_0 block size/padding");
 
+// Whittle ternary-grouped (WTG). A linear's served arithmetic, exact:
+//   xr = bf16(c * FWHT_512(s . bf16(x)))   per 512-block of the input; s the fixed 512 signs
+//                                           (ggml_wtg_signs), c = bf16(1/sqrt(512))
+//   sx = 6 * sqrt(sum(xr^2) / K) / 127,  q = clamp(rint(xr / sx), -127, 127)   one scale per row
+//   y  = bf16(f32(sum_g L[g] * sum_{k in g} q[k] * T[k]) * sx * gw)            T in {-1, 0, +1}
+// The rotation and the code are WTG_A's from_float, so a WTG matmul takes plain f32 inputs.
+#define QK_WTG 512
+typedef struct {
+    float    g;                  // the row's scale gw (the same in every block of a row)
+    uint8_t  l[QK_WTG / 128];    // a level per 128 inputs
+    uint32_t pn[QK_WTG / 16];    // (P, N) mask pairs, one per 32 inputs: bit j of P where T = +1, of N where T = -1
+} block_wtg;
+static_assert(sizeof(block_wtg) == sizeof(float) + QK_WTG / 128 + QK_WTG / 4, "wrong wtg block size/padding");
+
+// The code twice over: as bit-planes, for a GEMV whose 32-input dot is a few popcounts
+// (sum_b 2^b (popc(P' & M_b) - popc(N' & M_b)), P' and N' swapped where q < 0), and as int8, for
+// SIMD dot products and matrix units.
+typedef struct {
+    float    s;                  // the row's code scale sx (the same in every block of a row)
+    float    pad[3];             // keeps pl 16-byte aligned for vector loads
+    uint32_t pl[QK_WTG / 32][8]; // per 32 inputs: S (bit j set where q < 0), then M_0..M_6, the bits of |q|
+    int8_t   q[QK_WTG];
+} block_wtg_a;
+static_assert(sizeof(block_wtg_a) == 4 * sizeof(float) + QK_WTG + QK_WTG, "wrong wtg_a block size/padding");
+
+// The embedding, held in the rotated basis: y = gs[g] * T, and a lookup rotates each 512-block back
+// with diag(s) H / sqrt(512) at f32 (a sequential fma over k), rounded to bf16.
+typedef struct {
+    float    gs[QK_WTG / 128];   // a scale per 128
+    uint32_t pn[QK_WTG / 16];
+} block_wtg_e;
+static_assert(sizeof(block_wtg_e) == QK_WTG / 128 * sizeof(float) + QK_WTG / 4, "wrong wtg_e block size/padding");
+
 #define QK4_0 32
 typedef struct {
     ggml_half d;           // delta

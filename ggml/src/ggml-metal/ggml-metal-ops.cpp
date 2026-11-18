@@ -1228,8 +1228,121 @@ int ggml_metal_op_cumsum(ggml_metal_op_t ctx, int idx) {
     return 1;
 }
 
+
+// ---- Whittle ternary-grouped (WTG) -----------------------------------------------------------------
+
+static ggml_metal_pipeline_with_params ggml_metal_wtg_pipeline(ggml_metal_library_t lib, const char * name) {
+    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
+    if (!res.pipeline) {
+        res = ggml_metal_library_compile_pipeline(lib, name, name, nullptr);
+    }
+    return res;
+}
+
+// f32 rows -> WTG_A rows: one threadgroup a row
+static int ggml_metal_op_cpy_wtg_a(ggml_metal_op_t ctx, int idx) {
+    ggml_tensor * op = ctx->node(idx);
+    ggml_metal_encoder_t enc = ctx->enc;
+
+    GGML_ASSERT(op->src[0]->type == GGML_TYPE_F32 && ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op));
+    const int64_t nrows = ggml_nrows(op->src[0]);
+
+    ggml_metal_kargs_wtg_code args = {
+        /*.ne00 =*/ (int32_t) op->src[0]->ne[0],
+        /*.nb01 =*/ op->src[0]->nb[1],
+        /*.nb1  =*/ op->nb[1],
+    };
+
+    auto pipeline = ggml_metal_wtg_pipeline(ctx->lib, "kernel_cpy_f32_wtg_a");
+    const int nb  = (int) (op->src[0]->ne[0] / 512 /* QK_WTG */);
+    const int nsg = std::min(8, nb);
+
+    ggml_metal_encoder_set_pipeline(enc, pipeline);
+    ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[0]), 1);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         2);
+    ggml_metal_encoder_dispatch_threadgroups(enc, (int) nrows, 1, 1, 32*nsg, 1, 1);
+
+    return 1;
+}
+
+// y = W x for WTG W and WTG_A x: up to 8 activation rows share a pass over the weights
+static int ggml_metal_op_mul_mat_wtg(ggml_metal_op_t ctx, int idx) {
+    ggml_tensor * op = ctx->node(idx);
+    ggml_metal_encoder_t enc = ctx->enc;
+
+    const ggml_tensor * src0 = op->src[0];
+    const ggml_tensor * src1 = op->src[1];
+    GGML_ASSERT(src1->type == GGML_TYPE_WTG_A && src0->ne[0] == src1->ne[0]);
+
+    const int ne11 = (int) src1->ne[1];
+    const int mr   = ne11 >= 8 ? 8 : ne11 >= 4 ? 4 : ne11 >= 2 ? 2 : 1;
+    const int r    = mr == 1 ? 1 : 2; // weight rows a simdgroup (kernel_mul_mv_wtg's R)
+
+    ggml_metal_kargs_mul_mv_wtg args = {
+        /*.ne00 =*/ (int32_t) src0->ne[0],
+        /*.ne01 =*/ (int32_t) src0->ne[1],
+        /*.ne11 =*/ ne11,
+        /*.nb01 =*/ src0->nb[1],
+        /*.nb11 =*/ src1->nb[1],
+        /*.nb1  =*/ op->nb[1],
+    };
+
+    char name[64];
+    snprintf(name, sizeof(name), "kernel_mul_mv_wtg_m%d", mr);
+    auto pipeline = ggml_metal_wtg_pipeline(ctx->lib, name);
+
+    const int rows_per_tg = 8*r; // WTG_NSG simdgroups
+    ggml_metal_encoder_set_pipeline(enc, pipeline);
+    ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(src0), 1);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(src1), 2);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),   3);
+    ggml_metal_encoder_dispatch_threadgroups(enc, (int) ((src0->ne[1] + rows_per_tg - 1)/rows_per_tg), (ne11 + mr - 1)/mr, 1, 32*8, 1, 1);
+
+    return 1;
+}
+
+// WTG_E lookups: one 512-thread threadgroup per (512-block, id)
+static int ggml_metal_op_get_rows_wtg_e(ggml_metal_op_t ctx, int idx) {
+    ggml_tensor * op = ctx->node(idx);
+    ggml_metal_encoder_t enc = ctx->enc;
+
+    const ggml_tensor * src0 = op->src[0];
+    const ggml_tensor * src1 = op->src[1];
+
+    ggml_metal_kargs_get_rows args = {
+        /*.ne00t =*/ (int32_t) src0->ne[0],
+        /*.ne00  =*/ (int32_t) src0->ne[0],
+        /*.nb01  =*/ src0->nb[1],
+        /*.nb02  =*/ src0->nb[2],
+        /*.nb03  =*/ src0->nb[3],
+        /*.ne10  =*/ (int32_t) src1->ne[0],
+        /*.nb10  =*/ src1->nb[0],
+        /*.nb11  =*/ src1->nb[1],
+        /*.nb12  =*/ src1->nb[2],
+        /*.nb1   =*/ op->nb[1],
+        /*.nb2   =*/ op->nb[2],
+        /*.nb3   =*/ op->nb[3],
+    };
+
+    auto pipeline = ggml_metal_wtg_pipeline(ctx->lib, "kernel_get_rows_wtg_e");
+    ggml_metal_encoder_set_pipeline(enc, pipeline);
+    ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(src0), 1);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(src1), 2);
+    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),   3);
+    ggml_metal_encoder_dispatch_threadgroups(enc, (int) (src0->ne[0]/512 /* QK_WTG */), (int) src1->ne[0], (int) src1->ne[1], 512 /* QK_WTG */, 1, 1);
+
+    return 1;
+}
+
 int ggml_metal_op_get_rows(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
+
+    if (op->src[0]->type == GGML_TYPE_WTG_E) {
+        return ggml_metal_op_get_rows_wtg_e(ctx, idx);
+    }
 
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;
@@ -2351,6 +2464,10 @@ int ggml_metal_op_set(ggml_metal_op_t ctx, int idx) {
 int ggml_metal_op_cpy(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
 
+    if (op->type == GGML_TYPE_WTG_A) {
+        return ggml_metal_op_cpy_wtg_a(ctx, idx);
+    }
+
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;
 
@@ -2729,6 +2846,10 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
 
 int ggml_metal_op_mul_mat(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
+
+    if (op->src[0]->type == GGML_TYPE_WTG) {
+        return ggml_metal_op_mul_mat_wtg(ctx, idx);
+    }
 
     ggml_metal_library_t lib = ctx->lib;
     ggml_metal_encoder_t enc = ctx->enc;

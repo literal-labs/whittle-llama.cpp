@@ -1487,6 +1487,8 @@ class MODEL_TENSOR(IntEnum):
     # eagle3
     FC                     = auto()  # feature fusion layer
     D2T                    = auto()  # draft to target vocabulary mapping
+    OUTPUT_PLANE           = auto()  # Whittle: a second ternary head on a subset of the vocabulary
+    OUTPUT_PLANE_ROWS      = auto()  # Whittle: the vocabulary rows it adds to
     # dspark
     DSPARK_MARKOV_W1       = auto()  # markov head: prev-token embed
     DSPARK_MARKOV_W2       = auto()  # markov head: bias projection
@@ -2525,6 +2527,8 @@ TENSOR_NAMES: dict[MODEL_TENSOR, str] = {
     MODEL_TENSOR.LILICORR_IN_HEAD:                      "lilicorr.in_head",
     MODEL_TENSOR.LILICORR_ANCHOR_OUT_HEAD:              "lilicorr.anchor_out_head",
     MODEL_TENSOR.D2T:                       "d2t",
+    MODEL_TENSOR.OUTPUT_PLANE:              "output_plane",
+    MODEL_TENSOR.OUTPUT_PLANE_ROWS:         "output_plane_rows",
     MODEL_TENSOR.ATTN_V_GATE:               "blk.{bid}.attn_v_gate",
     MODEL_TENSOR.ATTN_V_EXP:                "blk.{bid}.attn_v_exps",
 }
@@ -3538,6 +3542,8 @@ MODEL_TENSORS: dict[MODEL_ARCH, list[MODEL_TENSOR]] = {
         MODEL_TENSOR.FFN_UP_EXP,
     ],
     MODEL_ARCH.QWEN35: [
+        MODEL_TENSOR.OUTPUT_PLANE,
+        MODEL_TENSOR.OUTPUT_PLANE_ROWS,
         MODEL_TENSOR.TOKEN_EMBD,
         MODEL_TENSOR.OUTPUT_NORM,
         MODEL_TENSOR.OUTPUT,
@@ -7109,6 +7115,9 @@ class GGMLQuantizationType(IntEnum):
     Q1_0    = 41
     Q2_0    = 42
     F8_E4M3 = 43
+    WTG     = 96  # Whittle ternary-grouped (this fork)
+    WTG_A   = 97
+    WTG_E   = 98
 
 
 class ExpertGatingFuncType(IntEnum):
@@ -7166,6 +7175,7 @@ class LlamaFileType(IntEnum):
     MOSTLY_Q1_0          = 40  # except 1d tensors
     MOSTLY_Q2_0          = 41  # except 1d tensors
     MOSTLY_F8_E4M3       = 42  # except 1d tensors
+    MOSTLY_WTG           = 96  # except 1d tensors (Whittle ternary-grouped, this fork)
 
     GUESSED              = 1024  # not specified in the model file
 
@@ -7353,6 +7363,9 @@ GGML_QUANT_SIZES: dict[GGMLQuantizationType, tuple[int, int]] = {
     GGMLQuantizationType.Q1_0:    (128, 2 + 16),
     GGMLQuantizationType.Q2_0:    (64, 2 + 16),
     GGMLQuantizationType.F8_E4M3: (1, 1),
+    GGMLQuantizationType.WTG:     (512, 4 + 4 + 128),
+    GGMLQuantizationType.WTG_A:   (512, 16 + 512 + 512),
+    GGMLQuantizationType.WTG_E:   (512, 16 + 128),
 }
 
 

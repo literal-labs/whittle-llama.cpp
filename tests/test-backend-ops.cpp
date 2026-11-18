@@ -2671,6 +2671,125 @@ struct test_mul_mat_reorder_then_big_batch : public test_case {
 };
 
 // GGML_OP_GET_ROWS_BACK
+// Whittle ternary-grouped (WTG): y = W x with x coded to WTG_A in the graph, as llama.cpp's model graph does.
+// The blocks are filled directly (WTG has no quantizer): [f32 row scale][4 u8 levels][16 (P, N) u32 pairs].
+struct test_mul_mat_wtg : public test_case {
+    const int64_t k, n, m; // inputs, weight rows, activation rows
+
+    std::string vars() override {
+        return VARS_TO_STR3(k, n, m);
+    }
+
+    test_mul_mat_wtg(int64_t k = 512, int64_t n = 64, int64_t m = 1) : k(k), n(n), m(m) {}
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * w = ggml_new_tensor_2d(ctx, GGML_TYPE_WTG, k, n);
+        ggml_set_name(w, "w");
+        ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, k, m);
+        ggml_set_name(x, "x");
+        ggml_tensor * out = ggml_mul_mat(ctx, w, ggml_cast(ctx, x, GGML_TYPE_WTG_A));
+        ggml_set_name(out, "out");
+        return out;
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        std::mt19937 rng(1234);
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
+            if (t->op != GGML_OP_NONE) {
+                continue; // the coded input and the output are computed
+            }
+            if (t->type != GGML_TYPE_WTG) {
+                init_tensor_uniform(t);
+                continue;
+            }
+            std::vector<uint8_t> buf(ggml_nbytes(t));
+            std::uniform_real_distribution<float> gd(1e-3f, 1e-2f);
+            for (int64_t r = 0; r < n; r++) {
+                const float g = gd(rng);
+                for (int64_t b = 0; b < k / 512; b++) {
+                    uint8_t * blk = buf.data() + (r * (k / 512) + b) * 136;
+                    memcpy(blk, &g, 4);
+                    for (int i = 0; i < 4; i++) {
+                        blk[4 + i] = (uint8_t) (1 + rng() % 8);
+                    }
+                    for (int w = 0; w < 16; w++) {
+                        const uint32_t p = rng(), q = rng() & ~p; // T = +1 where P, -1 where N
+                        memcpy(blk + 8 + 8 * w, &p, 4);
+                        memcpy(blk + 12 + 8 * w, &q, 4);
+                    }
+                }
+            }
+            ggml_backend_tensor_set(t, buf.data(), 0, buf.size());
+        }
+    }
+
+    double max_nmse_err() override {
+        return 1e-6; // a backend may sum the code's scale in another order, flipping a rare rint tie
+    }
+
+    // compare the product only: the coded input (WTG_A) has no float form
+    bool run_whole_graph() override {
+        return true;
+    }
+};
+
+// Whittle ternary-grouped embedding (WTG_E) lookups: [4 f32 scales][16 (P, N) u32 pairs] a block.
+struct test_get_rows_wtg_e : public test_case {
+    const int64_t d, v, r;
+
+    std::string vars() override {
+        return VARS_TO_STR3(d, v, r);
+    }
+
+    test_get_rows_wtg_e(int64_t d = 512, int64_t v = 64, int64_t r = 5) : d(d), v(v), r(r) {}
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * e = ggml_new_tensor_2d(ctx, GGML_TYPE_WTG_E, d, v);
+        ggml_set_name(e, "e");
+        ggml_tensor * ids = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, r);
+        ggml_set_name(ids, "ids");
+        ggml_tensor * out = ggml_get_rows(ctx, e, ids);
+        ggml_set_name(out, "out");
+        return out;
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        std::mt19937 rng(4321);
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
+            if (t->op != GGML_OP_NONE) {
+                continue;
+            }
+            if (t->type == GGML_TYPE_I32) {
+                std::vector<int32_t> ids(r);
+                for (auto & id : ids) {
+                    id = (int32_t) (rng() % v);
+                }
+                ggml_backend_tensor_set(t, ids.data(), 0, ids.size() * sizeof(int32_t));
+                continue;
+            }
+            if (t->type != GGML_TYPE_WTG_E) {
+                init_tensor_uniform(t);
+                continue;
+            }
+            std::vector<uint8_t> buf(ggml_nbytes(t));
+            std::uniform_real_distribution<float> gd(1e-3f, 5e-2f);
+            for (size_t blk = 0; blk < buf.size() / 144; blk++) {
+                uint8_t * p8 = buf.data() + blk * 144;
+                for (int g = 0; g < 4; g++) {
+                    const float s = gd(rng);
+                    memcpy(p8 + 4 * g, &s, 4);
+                }
+                for (int w = 0; w < 16; w++) {
+                    const uint32_t p = rng(), q = rng() & ~p;
+                    memcpy(p8 + 16 + 8 * w, &p, 4);
+                    memcpy(p8 + 20 + 8 * w, &q, 4);
+                }
+            }
+            ggml_backend_tensor_set(t, buf.data(), 0, buf.size());
+        }
+    }
+};
+
 struct test_get_rows_back : public test_case {
     const ggml_type type;
     const int n; // cols
@@ -10793,6 +10912,15 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         test_cases.emplace_back(new test_get_rows(type,     256,   80000, 70000,   2,   1, false));
         test_cases.emplace_back(new test_get_rows(type,     256,   5,         4, 700, 100, false));
     }
+
+    // Whittle ternary-grouped
+    for (int64_t m : {1, 2, 3, 4, 5, 8, 9, 16, 33}) {
+        test_cases.emplace_back(new test_mul_mat_wtg(512, 64, m));
+        test_cases.emplace_back(new test_mul_mat_wtg(4096, 96, m));
+    }
+    test_cases.emplace_back(new test_mul_mat_wtg(12288, 32, 1));
+    test_cases.emplace_back(new test_get_rows_wtg_e(512, 64, 5));
+    test_cases.emplace_back(new test_get_rows_wtg_e(4096, 100, 7));
 
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 1, 8, 2, 1, 1, false));
     for (ggml_type type : {GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K,

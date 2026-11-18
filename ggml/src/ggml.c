@@ -772,6 +772,28 @@ static const struct ggml_type_traits type_traits[GGML_TYPE_COUNT] = {
         .to_float                 = (ggml_to_float_t) dequantize_row_nvfp4,
         .from_float_ref           = (ggml_from_float_t)quantize_row_nvfp4_ref,
     },
+    [GGML_TYPE_WTG] = {
+        .type_name                = "wtg",
+        .blck_size                = QK_WTG,
+        .type_size                = sizeof(block_wtg),
+        .is_quantized             = true,
+        // no to_float on purpose: these values are only meaningful against a rotated, coded input, so
+        // no backend may dequantize a WTG weight and multiply it by a plain one
+    },
+    [GGML_TYPE_WTG_A] = {
+        .type_name                = "wtg_a",
+        .blck_size                = QK_WTG,
+        .type_size                = sizeof(block_wtg_a),
+        .is_quantized             = true,
+        .from_float_ref           = (ggml_from_float_t) quantize_row_wtg_a_ref,
+    },
+    [GGML_TYPE_WTG_E] = {
+        .type_name                = "wtg_e",
+        .blck_size                = QK_WTG,
+        .type_size                = sizeof(block_wtg_e),
+        .is_quantized             = true,
+        .to_float                 = (ggml_to_float_t) dequantize_row_wtg_e,
+    },
     [GGML_TYPE_F8_E4M3] = {
         .type_name                = "f8_e4m3",
         .blck_size                = 1,
@@ -1446,6 +1468,7 @@ enum ggml_type ggml_ftype_to_ggml_type(enum ggml_ftype ftype) {
         case GGML_FTYPE_MOSTLY_MXFP4:         wtype = GGML_TYPE_MXFP4; break;
         case GGML_FTYPE_MOSTLY_NVFP4:         wtype = GGML_TYPE_NVFP4; break;
         case GGML_FTYPE_MOSTLY_F8_E4M3:       wtype = GGML_TYPE_F8_E4M3; break;
+        case GGML_FTYPE_MOSTLY_WTG:           wtype = GGML_TYPE_WTG;   break;
         case GGML_FTYPE_MOSTLY_Q2_K:          wtype = GGML_TYPE_Q2_K;  break;
         case GGML_FTYPE_MOSTLY_Q3_K:          wtype = GGML_TYPE_Q3_K;  break;
         case GGML_FTYPE_MOSTLY_Q4_K:          wtype = GGML_TYPE_Q4_K;  break;
