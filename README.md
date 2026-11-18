@@ -18,7 +18,7 @@ cmake -B build && cmake --build build --config Release -j --target llama-cli lla
 ## The model
 
 `whittle-9b-WTG.gguf` (2.53 GB, sha256 `ae3e5afda6c3788643553b6b838082b4813f98e041582ae71ac8f0e7bfd86b4c`) is in
-the [whittle-9b folder](https://drive.google.com/drive/folders/1s96BQENZaywrfhd3gIq7ri4faiXwD65X) on the
+the [whittle-qwen3.5-9b folder](https://drive.google.com/drive/folders/1s96BQENZaywrfhd3gIq7ri4faiXwD65X) on the
 Literal Labs Share drive, with a `SHA256SUMS` (`shasum -a 256 -c SHA256SUMS`). Put it in `~/whittle-bench/models/`.
 `convert_whittlebin_to_gguf.py` makes it from a `.whittlebin` ([docs/whittle.md](docs/whittle.md)).
 
