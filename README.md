@@ -1,5 +1,20 @@
 # llama.cpp
 
+> [!IMPORTANT]
+> **This is whittle-llama.cpp: llama.cpp with Whittle's ternary-grouped weights (WTG) on the CPU and Metal.**
+> Use the **`whittle` branch** (the default); `master` is upstream llama.cpp, unchanged, kept for syncing.
+>
+> ```sh
+> git clone --branch whittle git@github.com:literal-labs/whittle-llama.cpp.git && cd whittle-llama.cpp
+> cmake -B build && cmake --build build --config Release -j --target llama-cli llama-bench llama-whittle-logits
+> python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke   # a check, minutes
+> python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf           # the numbers, on mains
+> ```
+>
+> The model: `whittle-9b-WTG.gguf` in the [whittle-9b folder](https://drive.google.com/drive/folders/1s96BQENZaywrfhd3gIq7ri4faiXwD65X) (internal for now). Everything about
+> the format, its correctness, its speed and profiling it on a Mac or an iPhone: [docs/whittle.md](docs/whittle.md).
+> The rest of this README is upstream's.
+
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
 
 <div align="center">
