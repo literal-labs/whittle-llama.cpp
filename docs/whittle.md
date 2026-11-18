@@ -70,6 +70,33 @@ python examples/whittle-logits/compare.py engine.f32 fork.f32 --ids "$IDS"
 `test-backend-ops -o MUL_MAT` and `-o GET_ROWS` also cover the WTG product and the WTG_E lookup
 against the CPU.
 
+## Measuring it on a Mac
+
+`scripts/whittle-bench.py` runs a parity check and the standard numbers on any Apple-silicon Mac, and
+writes them as a summary and as CSV rows:
+
+```sh
+cmake -B build && cmake --build build --config Release -j --target llama-bench llama-whittle-logits   # once
+brew install macmon                                                     # optional: energy, and a cool GPU before each measurement
+python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --smoke    # minutes, battery is fine
+python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf            # about 15 min, on mains, Mac left alone
+python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --baseline Qwen3.5-9B-BF16.gguf   # + the model it came from
+```
+
+- **Parity:** every position's logits over a fixed text, against `scripts/whittle-bench-refs/<model
+  sha256[:12]>.json`. Bit-identical logits, or an argmax within 2 positions on another GPU family, pass.
+  The reference also holds the Whittle engine's argmax over the same text (84/84 agree on the M5).
+- **Bench** (`llama-bench -fa 1 -ngl 99`): tg128, pp512, time to first token at 128 to 4,096 tokens,
+  decode at a 4k depth (`--full`: 16k and 32k too), peak process memory (`/usr/bin/time -l`) and, with
+  macmon, the chip's energy per token over a 1,024-token decode.
+
+Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` with `throughput.csv`,
+`ttft.csv`, `energy.csv` and `memory.csv` (one row per number, with the device, setting, engine, source,
+date and who ran it, `--by`) and `device.csv` (the Mac's spec: chip, CPU and GPU cores, RAM, GPU memory
+budget, macOS, power state, the model's sha256 and the parity result). These are the same columns as the
+Whittle engine's benches write, so rows from both and from any number of Macs append to one table. Smoke
+checks and runs on battery give the device row only. `--make-ref` writes a new reference for a model.
+
 ## Speed (M5 MacBook Pro, Metal, on mains)
 
 | | this fork (`llama-bench -fa 1`) | reference engine |
