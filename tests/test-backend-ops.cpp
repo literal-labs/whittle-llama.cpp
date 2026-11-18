@@ -2724,7 +2724,7 @@ struct test_mul_mat_wtg : public test_case {
     }
 
     double max_nmse_err() override {
-        return 1e-6; // a backend may sum the code's scale in another order, flipping a rare rint tie
+        return 5e-5; // a backend may sum the code's scale in another order, flipping a rare rint tie: one flipped code in 4096 has reached 6.5e-6
     }
 
     // compare the product only: the coded input (WTG_A) has no float form
@@ -10919,6 +10919,11 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         test_cases.emplace_back(new test_mul_mat_wtg(4096, 96, m));
     }
     test_cases.emplace_back(new test_mul_mat_wtg(12288, 32, 1));
+    // prompt sizes: the matrix-hardware kernels, with partial tiles in both directions
+    for (int64_t m : {64, 130, 512}) {
+        test_cases.emplace_back(new test_mul_mat_wtg(4096, 200, m));
+    }
+    test_cases.emplace_back(new test_mul_mat_wtg(12288, 64, 257));
     test_cases.emplace_back(new test_get_rows_wtg_e(512, 64, 5));
     test_cases.emplace_back(new test_get_rows_wtg_e(4096, 100, 7));
 

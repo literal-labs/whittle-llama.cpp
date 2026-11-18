@@ -1276,8 +1276,6 @@ static int ggml_metal_op_mul_mat_wtg(ggml_metal_op_t ctx, int idx) {
     GGML_ASSERT(src1->type == GGML_TYPE_WTG_A && src0->ne[0] == src1->ne[0]);
 
     const int ne11 = (int) src1->ne[1];
-    const int mr   = ne11 >= 8 ? 8 : ne11 >= 4 ? 4 : ne11 >= 2 ? 2 : 1;
-    const int r    = mr == 1 ? 1 : 2; // weight rows a simdgroup (kernel_mul_mv_wtg's R)
 
     ggml_metal_kargs_mul_mv_wtg args = {
         /*.ne00 =*/ (int32_t) src0->ne[0],
@@ -1287,6 +1285,29 @@ static int ggml_metal_op_mul_mat_wtg(ggml_metal_op_t ctx, int idx) {
         /*.nb11 =*/ src1->nb[1],
         /*.nb1  =*/ op->nb[1],
     };
+
+    // prompts: the matrix-hardware kernels (kernel_mul_mm_wtg*), the same result bit for bit;
+    // decode and drafts: the GEMV
+    static const int mm_min = getenv("GGML_METAL_WTG_MM_MIN") ? atoi(getenv("GGML_METAL_WTG_MM_MIN")) : 16;
+    if (ne11 >= mm_min) {
+        static const bool tensor_off = getenv("GGML_METAL_WTG_TENSOR_DISABLE") != nullptr;
+        const bool tensor = ggml_metal_device_get_props(ctx->dev)->has_tensor && !tensor_off;
+        auto pipeline = ggml_metal_wtg_pipeline(ctx->lib, tensor ? "kernel_mul_mm_wtg_t" : "kernel_mul_mm_wtg");
+        const int nr0 = 64, nr1 = tensor ? 128 : 32;
+        ggml_metal_encoder_set_pipeline(enc, pipeline);
+        ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
+        ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(src0), 1);
+        ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(src1), 2);
+        ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),   3);
+        if (!tensor) {
+            ggml_metal_encoder_set_threadgroup_memory_size(enc, 6144, 0);
+        }
+        ggml_metal_encoder_dispatch_threadgroups(enc, (ne11 + nr1 - 1)/nr1, (int) ((src0->ne[1] + nr0 - 1)/nr0), 1, tensor ? 256 : 128, 1, 1);
+        return 1;
+    }
+
+    const int mr   = ne11 >= 8 ? 8 : ne11 >= 4 ? 4 : ne11 >= 2 ? 2 : 1;
+    const int r    = mr == 1 ? 1 : 2; // weight rows a simdgroup (kernel_mul_mv_wtg's R)
 
     char name[64];
     snprintf(name, sizeof(name), "kernel_mul_mv_wtg_m%d", mr);

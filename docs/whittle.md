@@ -44,10 +44,11 @@ it by an input that has not been rotated.
   | this fork | reference engine | argmax | KL mean | KL max |
   |---|---|---|---|---|
   | CPU | CPU | 125/126 | 1.8e-3 | 3.1e-2 |
-  | Metal | Metal | 126/126 | 1.8e-3 | 1.4e-2 |
+  | Metal | Metal | 125/126 | 2.2e-3 | 2.0e-2 |
   | (the engine's own Metal) | CPU | 124/126 | 2.8e-3 | 6.6e-2 |
 
-  The rest of the model (norms, attention, DeltaNet) sums in llama.cpp's own orders. The CPU rows come
+  On Metal the 126 positions run as one batch, through the prefill GEMM; the GEMV and both GEMMs give the
+  same logits bit for bit. The rest of the model (norms, attention, DeltaNet) sums in llama.cpp's own orders. The CPU rows come
   from a build without Metal: in a Metal build, `-ngl 0` still offloads large batches to the GPU. On Metal, the code's
   scale sums the squares in parallel, so it can differ from the CPU's in its last bit. The engine does the same.
 - **Greedy:** identical to the engine on the CPU for 64/64 tokens on two prompts and 20/20 to EOS on a
@@ -74,14 +75,27 @@ against the CPU.
 | | this fork (`llama-bench -fa 1`) | reference engine |
 |---|---|---|
 | decode, tg128 | 42.1 tok/s | 48.5 tok/s |
-| prefill, pp512 | 120.5 tok/s | 1,228 tok/s |
+| prefill, pp512 | 728 tok/s | 1,228 tok/s |
 | decode with MTP 1 (`llama-cli`, greedy) | 50.2 tok/s | |
 
-Prefill runs on the GEMV, 8 rows to a pass over the weights. A matrix-unit GEMM is the next step.
+Prefill (16 or more rows a product) runs on a GEMM: `kernel_mul_mm_wtg_t` on the matrix units of an M5 or
+A19 (Metal 4 `matmul2d`, int8 x int8 into int32), `kernel_mul_mm_wtg` (simdgroup matrices) on earlier
+chips. Both are exact, so they give the GEMV's result bit for bit. On the M5, pp512 is 728 tok/s with the
+first, 221 with the second and 119 with the GEMV alone. `GGML_METAL_WTG_TENSOR_DISABLE=1` forces the
+second; `GGML_METAL_WTG_MM_MIN=<rows>` moves the switch from the GEMV.
+
+On an iPhone 17 Pro (A19 Pro, `llama-bench` linked into an app, one rep): pp512 430 tok/s (66 with the GEMV
+alone), time to first token 0.35 s at 128 tokens and 1.20 s at 512, tg128 26.0 tok/s. The reference
+engine on the same phone: 621 and 28.3 tok/s.
+
+`whittle.metal` is compiled with IEEE arithmetic (`#pragma METAL fp math_mode(safe)`), as the CPU computes.
+Under the library's default fast math, the compiler reassociated each kernel's `sum * sx * gw` its own way,
+and the GEMV and the GEMMs rounded to bf16 differently.
 
 ## Not done yet
 
-- A matrix-unit GEMM for prefill on Metal (`kernel_mul_mm_wtg`); the engine's runs at about 10x this one.
+- Prefill is still below the engine's (728 against 1,228 tok/s on the M5): the GEMM is the engine's, and
+  the rest is attention, DeltaNet and the input codes, in llama.cpp's kernels.
 - With MTP, greedy output is not identical to plain greedy. The verify batch's attention and DeltaNet run
   different kernels from a one-token step, so near-ties can flip. MTP 2 is no faster than none yet.
 - CUDA, Vulkan and other backends: WTG falls back to the CPU there.
