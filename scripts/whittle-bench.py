@@ -284,10 +284,10 @@ def bench(model, power, full, smoke):
         w = [s for s in power.window(x["t1"] - 1024 / x["tps"], x["t1"])]
         if w:
             watts = statistics.mean(s[1] for s in w)
-            b["energy"] = {"tps": x["tps"], "all_w": watts, "idle_w": idle, "mwh_per_tok": watts / x["tps"] / 3.6,
+            b["energy"] = {"tps": x["tps"], "all_w": watts, "idle_w": idle, "j_per_tok": watts / x["tps"],
                            "gpu_mhz": statistics.mean(s[3] for s in w), "busy": idle > IDLE_MAX_W}
             log(f"  energy: {x['tps']:.1f} tok/s at {watts:.2f} W (idle {idle:.2f} W): "
-                f"{b['energy']['mwh_per_tok']:.4f} mWh/token")
+                f"{b['energy']['j_per_tok']:.3f} J/token")
     return b
 
 
@@ -343,7 +343,7 @@ def csv_rows(res, by):
         en = b.get("energy")
         if en and not en["busy"]:
             rows["energy"].append({**base, "setting": "New chat, 1,024-token decode" + suf, "decoding": "plain", "sampler": "",
-                                   "engine": engine, "basis": "", "value": en["mwh_per_tok"],
+                                   "engine": engine, "basis": "", "value": en["j_per_tok"],
                                    "source": f"{src0}: llama-bench -p 0 -n 1024, macmon all_power {en['all_w']:.2f} W (CPU + GPU "
                                              f"+ ANE + DRAM, not wall power; no idle subtracted, idle {en['idle_w']:.2f} W) "
                                              f"over {en['tps']:.1f} tok/s, GPU {en['gpu_mhz']:.0f} MHz"})
@@ -407,7 +407,7 @@ def summary(res):
                 L.append(f"| peak memory, new chat | {b['tg128']['peak_bytes'] / 1e9:.2f} GB |")
             en = b.get("energy")
             if en:
-                L.append(f"| energy, 1,024-token decode | {en['mwh_per_tok']:.4f} mWh/token ({en['all_w']:.1f} W"
+                L.append(f"| energy, 1,024-token decode | {en['j_per_tok']:.3f} J/token ({en['all_w']:.1f} W"
                          + (", BUSY: re-run with the Mac idle" if en["busy"] else "") + ") |")
             L.append("")
     return "\n".join(L) + "\n"
