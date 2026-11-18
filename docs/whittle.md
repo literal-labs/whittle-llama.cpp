@@ -97,6 +97,11 @@ budget, macOS, power state, the model's sha256 and the parity result). These are
 Whittle engine's benches write, so rows from both and from any number of Macs append to one table. Smoke
 checks and runs on battery give the device row only. `--make-ref` writes a new reference for a model.
 
+On an iPhone, the Whittle engine's iPhone bench runs this fork too: `ios/iphone_setup.sh --with-llama-cpp`
+in [whittle-engine](https://github.com/literal-labs/whittle-engine) builds this fork's `llama-bench` for
+iOS and links it into the same app, and `ios/iphone_bench.py` then measures the GGUF beside the engine on
+the same phone, into the same CSVs (the settings say `llama.cpp`).
+
 ## Speed (M5 MacBook Pro, Metal, on mains)
 
 | | this fork (`llama-bench -fa 1`) | reference engine |

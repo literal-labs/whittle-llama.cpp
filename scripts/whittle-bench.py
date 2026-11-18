@@ -56,9 +56,9 @@ COOL_C, COOL_MAX_S = 50.0, 600
 IDLE_MAX_W = 2.0  # a Mac at rest draws well under 1 W; above this before an energy run, something else is working
 MODEL_IDS = {"whittle": "whittle-ternary-9b", "baseline": "qwen35-9b"}
 COLS = {
-    "throughput": "device,phase,setting,model,decoding,sampler,engine,knife,checkpoint,basis,value,source,at,by",
-    "ttft": "device,prompt,model,setting,engine,knife,checkpoint,value,source,at,by",
-    "energy": "device,setting,model,decoding,sampler,engine,knife,checkpoint,basis,value,source,at,by",
+    "throughput": "device,phase,setting,model,decoding,sampler,engine,basis,value,source,at,by",
+    "ttft": "device,prompt,model,setting,engine,value,source,at,by",
+    "energy": "device,setting,model,decoding,sampler,engine,basis,value,source,at,by",
     "memory": "device,context,model,part,engine,value,source,at,by",
     "device": "device,kind,chip,model_id,cpu_cores,gpu,gpu_cores,metal,mem_gb,gpu_budget_gb,os,os_build,"
               "power,low_power,engine,model_file,model_sha256,model_gb,parity,date,by",
@@ -319,7 +319,7 @@ def csv_rows(res, by):
         engine = f"whittle-llama.cpp {res['fork']}, {kind}, Metal (llama-bench -fa 1), f16 KV cache"
         par = (a.get("parity_verdict") or {}).get("result")
         src0 = f"scripts/whittle-bench.py (whittle-llama.cpp {res['fork']}) {where}" + (f"; parity {par}" if par else "")
-        base = {"device": dev, "model": model_id, "knife": "", "checkpoint": "", "at": at, "by": by}
+        base = {"device": dev, "model": model_id, "at": at, "by": by}
         t = rows["throughput"]
 
         def reps(x):
