@@ -19,9 +19,6 @@ Qwen3.5; the weights come from the whittlebin, bit for bit:
   activation back in that order instead.
 
 The block rotation (signs and scale) is fixed by the format; the converter checks the whittlebin's.
-
-TODO(pipeline): this export belongs in the training pipeline's export step, next to the whittlebin one, so a
-trained model ships as both from one place.
 """
 
 from __future__ import annotations

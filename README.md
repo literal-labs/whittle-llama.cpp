@@ -13,8 +13,12 @@ Needs an Apple-silicon Mac with the Xcode command-line tools and CMake (`brew in
 ```sh
 git clone --branch whittle https://github.com/literal-labs/whittle-llama.cpp.git && cd whittle-llama.cpp
 # or: gh repo clone literal-labs/whittle-llama.cpp -- --branch whittle
-cmake -B build && cmake --build build --config Release -j --target llama-cli llama-server llama-bench llama-whittle-logits
+HF_UI_VERSION=b12484 cmake -B build && cmake --build build --config Release -j --target llama-cli llama-server llama-bench llama-whittle-logits
 ```
+
+`HF_UI_VERSION` names the upstream build this branch is on (b12484), so `llama-server`'s chat UI is that build's. Without it,
+a clone of this fork has none of upstream's tags, so the UI download first tries a build "b1", fails, and takes the
+latest UI.
 
 ## The model
 
