@@ -51,8 +51,10 @@ Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` 
 the Mac's spec in `device.csv`. Send the whole folder back.
 
 On an iPhone, the [Whittle engine](https://github.com/literal-labs/whittle-engine)'s iPhone bench builds this
-fork's `llama-bench` into its app (`ios/iphone_setup.sh --with-llama-cpp`) and measures the GGUF beside the
-engine on the same phone.
+fork's `llama-bench` into its app and measures the GGUF beside the engine on the same phone. It needs nothing
+beyond the engine's iPhone setup (a Mac with Xcode, an Apple ID, the phone on a cable; see its README) except
+`ios/iphone_setup.sh --with-llama-cpp` and `whittle-9b-WTG.gguf` in `~/whittle-bench/models/`. iPhone apps
+built on upstream llama.cpp cannot load this GGUF: its weight type exists only in this fork.
 
 ## More
 

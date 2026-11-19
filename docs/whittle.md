@@ -2,7 +2,7 @@
 
 This fork runs Whittle's ternary Qwen3.5 models (weight format "ternary-grouped") in llama.cpp, on the
 CPU and on Metal. Everything here is on the `whittle` branch (the default; `master` is upstream llama.cpp,
-unchanged): `git clone --branch whittle git@github.com:literal-labs/whittle-llama.cpp.git`.
+unchanged): `git clone --branch whittle https://github.com/literal-labs/whittle-llama.cpp.git`.
 
 A model ships as a `.whittlebin`. `convert_whittlebin_to_gguf.py` turns it into a GGUF:
 
