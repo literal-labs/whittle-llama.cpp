@@ -25,6 +25,7 @@ the Whittle engine's benches' (whittle-engine tools/bench_csv.py), so rows from 
 """
 
 import argparse
+import getpass
 import csv
 import datetime
 import hashlib
@@ -261,7 +262,7 @@ def bench(model, power, full, smoke):
         if power:
             w = power.window(x["t0"], x["t1"])
             x["gpu_temp_max"] = max((s[2] for s in w), default=None)
-        log(f"  {label}: {x['tps']:.1f} tok/s" + (f", peak memory {x['peak_bytes'] / 1e9:.2f} GB" if x["peak_bytes"] else ""))
+        log(f"  {label}: {x['tps']:.1f} tok/s" + (f", peak footprint beyond the model file {x['peak_bytes'] / 1e9:.2f} GB" if x["peak_bytes"] else ""))
         return x
 
     reps = ["-r", "1"] if smoke else ["-r", "3"]
@@ -403,8 +404,9 @@ def summary(res):
                 L.append(f"| time to first token, {int(P):,} tokens | {x['s'] * 1000:.0f} ms |")
             for d, x in (b.get("depth") or {}).items():
                 L.append(f"| decode at {DEPTH_NAME[int(d)]} | {x['tps']:.1f} tok/s |")
-            if b["tg128"].get("peak_bytes"):
-                L.append(f"| peak memory, new chat | {b['tg128']['peak_bytes'] / 1e9:.2f} GB |")
+            for name, x in (("new chat", b["tg128"]), ("4k", (b.get("depth") or {}).get("4096") or (b.get("depth") or {}).get(4096) or {})):
+                if x.get("peak_bytes"):
+                    L.append(f"| memory beyond the model file, {name} (peak footprint) | {x['peak_bytes'] / 1e9:.2f} GB |")
             en = b.get("energy")
             if en:
                 L.append(f"| energy, 1,024-token decode | {en['j_per_tok']:.3f} J/token ({en['all_w']:.1f} W"
@@ -430,7 +432,8 @@ def main():
     ap.add_argument("--make-ref", action="store_true", help="write this Mac's parity as the reference for --model")
     ap.add_argument("--engine-ref", help="with --make-ref: the Whittle engine's refs/<sha>.json for the same model, so the "
                                          "check reports the distance to the engine")
-    ap.add_argument("--by", default=sh("git", "config", "user.name"), help="who ran it, for the CSVs' by column")
+    ap.add_argument("--by", default=sh("git", "config", "user.name") or sh("id", "-F") or getpass.getuser(),
+                    help="who ran it, for the CSVs' by column (default: git config user.name, else the Mac account's full name)")
     ap.add_argument("--out", help="result directory (default whittle_bench_<Mac>_<date>)")
     a = ap.parse_args()
     if platform.system() != "Darwin" or platform.machine() != "arm64":

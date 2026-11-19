@@ -11,7 +11,8 @@ on Metal: Whittle 9B (Qwen3.5-9B with every linear layer's weights in {-1, 0, +1
 Needs an Apple-silicon Mac with the Xcode command-line tools and CMake (`brew install cmake`).
 
 ```sh
-git clone --branch whittle git@github.com:literal-labs/whittle-llama.cpp.git && cd whittle-llama.cpp
+git clone --branch whittle https://github.com/literal-labs/whittle-llama.cpp.git && cd whittle-llama.cpp
+# or: gh repo clone literal-labs/whittle-llama.cpp -- --branch whittle
 cmake -B build && cmake --build build --config Release -j --target llama-cli llama-server llama-bench llama-whittle-logits
 ```
 
@@ -37,8 +38,8 @@ pp512, time to first token from 128 to 4,096 tokens, decode at 4k, peak memory, 
 `brew install macmon`):
 
 ```sh
-python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke   # a check, minutes, battery is fine
-python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf           # about 15 min, on mains, Mac left alone
+python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke   # a check, under a minute, battery is fine
+python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf           # a few minutes (2-3 on an M5), on mains, Mac left alone
 python3 scripts/whittle-bench.py --model ... --baseline Qwen3.5-9B-BF16.gguf                  # + the model it was made from
 ```
 

@@ -94,21 +94,27 @@ int main(int argc, char ** argv) {
     }
 
     std::vector<float> all;
-    llama_batch batch = llama_batch_init((int) ids.size(), 0, 1);
+    llama_batch_ext * batch = llama_batch_ext_init(ctx);
     const int n_chunk = step ? 1 : (int) ids.size();
     for (int p0 = 0; p0 < (int) ids.size(); p0 += n_chunk) {
-        batch.n_tokens = 0;
-        for (int p = p0; p < p0 + n_chunk && p < (int) ids.size(); p++) {
-            const int k = batch.n_tokens++;
-            batch.token[k] = ids[p]; batch.pos[k] = p; batch.n_seq_id[k] = 1; batch.seq_id[k][0] = 0;
-            batch.logits[k] = dump != nullptr || p == (int) ids.size() - 1;
+        llama_batch_ext_clear(batch);
+        int n_tokens = 0;
+        for (int p = p0; p < p0 + n_chunk && p < (int) ids.size(); p++, n_tokens++) {
+            const int32_t k = llama_batch_ext_add_token(batch, 0, ids[p]);
+            const llama_pos pos = p;
+            if (k < 0) {
+                fprintf(stderr, "batch add failed (%d)\n", k);
+                return 1;
+            }
+            llama_batch_ext_set_pos(batch, k, &pos);
+            llama_batch_ext_set_output_logits(batch, k, dump != nullptr || p == (int) ids.size() - 1);
         }
-        if (llama_decode(ctx, batch)) {
+        if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) {
             fprintf(stderr, "decode failed\n");
             return 1;
         }
         if (dump) {
-            for (int k = 0; k < batch.n_tokens; k++) {
+            for (int k = 0; k < n_tokens; k++) {
                 const float * l = llama_get_logits_ith(ctx, k);
                 all.insert(all.end(), l, l + n_vocab);
             }
@@ -132,16 +138,19 @@ int main(int argc, char ** argv) {
             }
             printf("%s%d", i ? "," : "", best);
             fflush(stdout);
-            batch.n_tokens = 1;
-            batch.token[0] = best; batch.pos[0] = pos++; batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = 1;
-            if (llama_decode(ctx, batch)) {
+            llama_batch_ext_clear(batch);
+            const int32_t k = llama_batch_ext_add_token(batch, 0, best);
+            const llama_pos p = pos++;
+            llama_batch_ext_set_pos(batch, k, &p);
+            llama_batch_ext_set_output_logits(batch, k, true);
+            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) {
                 fprintf(stderr, "decode failed\n");
                 return 1;
             }
         }
         printf("\n");
     }
-    llama_batch_free(batch);
+    llama_batch_ext_free(batch);
     llama_free(ctx);
     llama_model_free(model);
     llama_backend_free();
