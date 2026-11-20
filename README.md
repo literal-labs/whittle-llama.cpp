@@ -22,7 +22,7 @@ latest UI.
 
 ## The model
 
-From the [whittle-qwen3.5-9b_barbican-3-anneal-v15214_2026-11-19 folder](https://drive.google.com/drive/folders/1qJY_1v8_nm-NEhXH7_ziigsnOVWJxosy)
+From the [v15214 release folder](https://drive.google.com/drive/folders/1qJY_1v8_nm-NEhXH7_ziigsnOVWJxosy)
 on the Literal Labs Share drive (1. Engineering / Research / Whittle), into `~/whittle-bench/models/`, then
 `shasum -a 256 -c --ignore-missing SHA256SUMS` there:
 
@@ -52,7 +52,7 @@ build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/
 build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1 --image photo.jpg -p "What is in this picture?"
 ```
 
-A-OKVQA (the sweep's 300 items and protocol): 87.0% with either mmproj, as on the served model (vLLM). The
+A-OKVQA (the served model's evaluation: 300 items, its protocol): 87.0% with either mmproj, as on the served model (vLLM). The
 tower's image processing is llama.cpp's own, close to but not bit-identical with the served processor's; the
 [Whittle engine](https://github.com/literal-labs/whittle-engine) reproduces the served processor exactly.
 
