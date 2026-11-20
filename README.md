@@ -22,10 +22,20 @@ latest UI.
 
 ## The model
 
-`whittle-9b-WTG.gguf` (2.53 GB, sha256 `ae3e5afda6c3788643553b6b838082b4813f98e041582ae71ac8f0e7bfd86b4c`) is in
-the [whittle-qwen3.5-9b folder](https://drive.google.com/drive/folders/1s96BQENZaywrfhd3gIq7ri4faiXwD65X) on the
-Literal Labs Share drive, with a `SHA256SUMS` (`shasum -a 256 -c SHA256SUMS`). Put it in `~/whittle-bench/models/`.
-`convert_whittlebin_to_gguf.py` makes it from a `.whittlebin` ([docs/whittle.md](docs/whittle.md)).
+From the [v15214 release folder](https://drive.google.com/drive/folders/1qJY_1v8_nm-NEhXH7_ziigsnOVWJxosy)
+on the Literal Labs Share drive (1. Engineering / Research / Whittle), into `~/whittle-bench/models/`, then
+`shasum -a 256 -c --ignore-missing SHA256SUMS` there:
+
+| File | Size | For | sha256 |
+|---|---|---|---|
+| `whittle-9b-WTG.gguf` | 2.53 GB | the model | `fdbd6e3acad61f131ede1b16d61c199eeba620659d0031009218eb9c9be42e03` |
+| `mmproj-whittle-9b-bf16.gguf` | 0.92 GB | images (optional): its vision tower, Qwen3.5-9B's | `40b39dabccd1879c0fa7436cff9712010657d7b4f9d063e47da3225fa2dc1d2c` |
+| `mmproj-whittle-9b-q8_0.gguf` | 0.62 GB | the same at 8 bits (optional) | `557481efac3cad6885bf2ff7a4739e005c88b73d056d28310772d39c23ae3455` |
+
+`convert_whittlebin_to_gguf.py` makes the model from a `.whittlebin` ([docs/whittle.md](docs/whittle.md)). The
+mmproj files are upstream's `convert_hf_to_gguf.py --mmproj` of the tower, with the served model's image-size
+limits added to their metadata (`clip.vision.image_min_pixels` 65,536 and `image_max_pixels` 802,816), so an
+image takes as many tokens here as on the served model (upstream's Qwen default allows up to 4.2 MP).
 
 ## Run it
 
@@ -35,6 +45,22 @@ build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1 
 build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
 build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1                                            # OpenAI-compatible, http://localhost:8080
 ```
+
+With images (the chat template's image parts, or `--image` on `llama-mtmd-cli`):
+
+```sh
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1
+build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1 -c 8192 --image photo.jpg -p "What is in this picture?"
+```
+
+`llama-mtmd-cli` needs the `-c`: without it the CLI reserves a KV cache for the model's whole 262k context
+(7.2 GB at 16 bits), which with the model, its compute buffers and the vision tower overruns Metal's working-set
+limit on a 16 GB Mac, and the request fails with "Insufficient Memory" (kIOGPUCommandBufferCallbackErrorOutOfMemory).
+`llama-server` defaults to a 4,096-token context and needs no flag.
+
+A-OKVQA (the served model's evaluation: 300 items, its protocol): 87.0% with either mmproj, as on the served model (vLLM). The
+tower's image processing is llama.cpp's own, close to but not bit-identical with the served processor's; the
+[Whittle engine](https://github.com/literal-labs/whittle-engine) reproduces the served processor exactly.
 
 ## Measure it
 
