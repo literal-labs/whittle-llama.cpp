@@ -30,7 +30,8 @@ Literal Labs Share drive, with a `SHA256SUMS` (`shasum -a 256 -c SHA256SUMS`). P
 ## Run it
 
 ```sh
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1
+build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1                                              # a chat
+build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1 -p "Explain why the sky is blue." -st         # one prompt, then exit
 build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
 build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1                                            # OpenAI-compatible, http://localhost:8080
 ```
@@ -49,6 +50,12 @@ python3 scripts/whittle-bench.py --model ... --baseline Qwen3.5-9B-BF16.gguf    
 
 Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` with every number as a row and
 the Mac's spec in `device.csv`. Send the whole folder back.
+
+The baseline is Qwen3.5-9B as a BF16 GGUF (about 18 GB), made from
+[Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) with
+`python3 convert_hf_to_gguf.py <its folder> --outtype bf16 --outfile Qwen3.5-9B-BF16.gguf` (the packages in
+`requirements/requirements-convert_hf_to_gguf.txt`). It needs a Mac with 32 GB or more: on a smaller one the
+bench reports that it doesn't fit and measures Whittle alone.
 
 On an iPhone, the [Whittle engine](https://github.com/literal-labs/whittle-engine)'s iPhone bench builds this
 fork's `llama-bench` into its app and measures the GGUF beside the engine on the same phone. It needs nothing
