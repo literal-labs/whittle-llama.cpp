@@ -153,3 +153,8 @@ a.out.*
 
 AGENTS.local.md
 .pi/SYSTEM.md
+
+# Whittle: scripts/whittle-bench.py results, and the same zipped to send back
+
+whittle_bench_*/
+whittle_bench_*.zip
