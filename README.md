@@ -49,8 +49,13 @@ With images (the chat template's image parts, or `--image` on `llama-mtmd-cli`):
 
 ```sh
 build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1
-build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1 --image photo.jpg -p "What is in this picture?"
+build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1 -c 8192 --image photo.jpg -p "What is in this picture?"
 ```
+
+`llama-mtmd-cli` needs the `-c`: without it the CLI reserves a KV cache for the model's whole 262k context
+(7.2 GB at 16 bits), which with the model, its compute buffers and the vision tower overruns Metal's working-set
+limit on a 16 GB Mac, and the request fails with "Insufficient Memory" (kIOGPUCommandBufferCallbackErrorOutOfMemory).
+`llama-server` defaults to a 4,096-token context and needs no flag.
 
 A-OKVQA (the served model's evaluation: 300 items, its protocol): 87.0% with either mmproj, as on the served model (vLLM). The
 tower's image processing is llama.cpp's own, close to but not bit-identical with the served processor's; the
