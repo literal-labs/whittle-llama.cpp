@@ -54,6 +54,8 @@ DEPTHS = (4096,)
 DEPTHS_FULL = (4096, 16384, 32768)
 DEPTH_NAME = {4096: "4k", 16384: "16k", 32768: "32k"}
 COOL_C, COOL_MAX_S = 50.0, 600
+COOL_WINDOW_S = 5  # the GPU's temperature is the highest over this many seconds: macmon leaves it out of some reads
+NO_TEMP_S = 30     # no GPU temperature from macmon for this long: measure without waiting for one
 IDLE_MAX_W = 2.0  # a Mac at rest draws well under 1 W; above this before an energy run, something else is working
 MODEL_IDS = {"whittle": "whittle-ternary-9b", "baseline": "qwen35-9b"}
 COLS = {
@@ -153,6 +155,7 @@ class Power:
     def __init__(self):
         self.p = subprocess.Popen(["macmon", "pipe", "-i", "200"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.samples = []
+        self.no_temp = False  # set once macmon has given no GPU temperature for NO_TEMP_S
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -166,11 +169,24 @@ class Power:
     def window(self, t0, t1):
         return [x for x in self.samples if t0 <= x[0] <= t1]
 
+    @staticmethod
+    def gpu_temp(samples):
+        """The highest GPU temperature among the samples that have one, or None: macmon leaves
+        gpu_temp_avg null on some reads (most of them on an M4 under macOS 15)."""
+        return max((x[2] for x in samples if x[2] is not None), default=None)
+
     def cool(self):
+        """Wait for the GPU to cool below COOL_C, judged over the last COOL_WINDOW_S seconds. If macmon
+        gives no GPU temperature for NO_TEMP_S, say so once and stop waiting for the rest of the run."""
         t0 = time.time()
-        while time.time() - t0 < COOL_MAX_S:
-            s = self.samples[-5:]
-            if s and max(x[2] for x in s) < COOL_C:
+        while not self.no_temp and time.time() - t0 < COOL_MAX_S:
+            now = time.time()
+            t = self.gpu_temp(self.window(now - COOL_WINDOW_S, now))
+            if t is not None and t < COOL_C:
+                return
+            if now - t0 >= NO_TEMP_S and self.gpu_temp(self.window(t0, now)) is None:
+                self.no_temp = True
+                log(f"macmon gave no GPU temperature for {NO_TEMP_S} s: measuring without the cool-down")
                 return
             time.sleep(2)
 
@@ -261,7 +277,7 @@ def bench(model, power, full, smoke):
         x = llama_bench(model, *args)
         if power:
             w = power.window(x["t0"], x["t1"])
-            x["gpu_temp_max"] = max((s[2] for s in w), default=None)
+            x["gpu_temp_max"] = power.gpu_temp(w)
         log(f"  {label}: {x['tps']:.1f} tok/s" + (f", peak footprint beyond the model file {x['peak_bytes'] / 1e9:.2f} GB" if x["peak_bytes"] else ""))
         return x
 
