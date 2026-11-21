@@ -58,7 +58,8 @@ build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj 
 limit on a 16 GB Mac, and the request fails with "Insufficient Memory" (kIOGPUCommandBufferCallbackErrorOutOfMemory).
 `llama-server` defaults to a 4,096-token context and needs no flag.
 
-A-OKVQA (the served model's evaluation: 300 items, its protocol): 87.0% with either mmproj, as on the served model (vLLM). The
+A-OKVQA (the served model's evaluation: 300 items, its protocol): 88.3% with either mmproj, against 87.0% for the served
+model (vLLM); 300 items put about 3.7 points of noise on each, so these agree. The
 tower's image processing is llama.cpp's own, close to but not bit-identical with the served processor's; the
 [Whittle engine](https://github.com/literal-labs/whittle-engine) reproduces the served processor exactly.
 
