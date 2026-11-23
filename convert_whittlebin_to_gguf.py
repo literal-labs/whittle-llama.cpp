@@ -48,6 +48,9 @@ BLOCK = 512
 SIGNS = (0x8e3c0559, 0x707f878d, 0x7febc391, 0x9d5c26dd, 0x99428781, 0x71cc4337, 0x500d2165, 0xbc5887e1,
          0x1eae4c07, 0x2fe2a364, 0x94287e90, 0xa4e664f9, 0x563e00db, 0xde78c38b, 0xe2af2d64, 0x519da441)
 SCALE = 0.044189453125  # bf16(1/sqrt(512))
+# Qwen3.5's model card, thinking mode (what every Whittle eval samples with), as general.sampling.*
+# metadata. Its presence penalty (1.5) has no GGUF key: the README says to pass it.
+CARD_SAMPLING = {"sampling_temp": 1.0, "sampling_top_p": 0.95, "sampling_top_k": 20, "sampling_min_p": 0.0}
 
 
 class Whittlebin:
@@ -101,6 +104,17 @@ class WhittleQwen35(Qwen3_5TextModel):
 
     model_arch = gguf.MODEL_ARCH.QWEN35
     wb: Whittlebin
+
+    def set_type(self) -> None:
+        """Also the moment the metadata is loaded and not yet written: where --hf-dir has no
+        generation_config.json (an MLX folder, a base model's), the sampling defaults are the
+        model card's thinking-mode ones, so llama.cpp does not fall back to its own (temperature 0.8,
+        top-k 40) for a model that loops when sampled that way. A generation_config.json that names
+        a field still wins."""
+        super().set_type()
+        for field, value in CARD_SAMPLING.items():
+            if getattr(self.metadata, field) is None:
+                setattr(self.metadata, field, value)
 
     def index_tensors(self, remote_hf_model_id: str | None = None) -> dict[str, Callable[[], Any]]:
         hparams = {**self.hparams, **self.hparams.get("text_config", {})}
