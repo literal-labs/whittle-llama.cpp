@@ -19,6 +19,12 @@ What it runs:
   per token over a 1,024-token decode. Each model in turn; the GPU cools below 50 C before every
   measurement when macmon is there.
 
+The bench refuses to start on battery or in Low Power Mode (it caps the GPU's clock). With macmon, an
+idle-power check before each model's measurements and before its energy run flags them BUSY when
+something else is loading the Mac (kept out of the CSVs), and names the processes using the most CPU. A
+measurement that fails (decode at 32k out of GPU memory on an 8 GB Mac, say) is reported as not
+measured, and the rest carries on.
+
 Results land in whittle_bench_<Mac>_<date>/: results.json, summary.md, and csv/ (throughput, ttft, energy,
 memory, one row per number, and device.csv, this Mac's spec). Send the whole folder back. The columns are
 the Whittle engine's benches' (whittle-engine tools/bench_csv.py), so rows from both append to one table.
@@ -31,6 +37,7 @@ import datetime
 import hashlib
 import json
 import platform
+import re
 import shutil
 import statistics
 import struct
@@ -58,6 +65,58 @@ COOL_WINDOW_S = 5  # the GPU's temperature is the highest over this many seconds
 NO_TEMP_S = 30     # no GPU temperature from macmon for this long: measure without waiting for one
 IDLE_MAX_W = 2.0  # a Mac at rest draws well under 1 W; above this before an energy run, something else is working
 MODEL_IDS = {"whittle": "whittle-ternary-9b", "baseline": "qwen35-9b"}
+# A GGUF's model, from its general.name: the model column of its rows (as whittle-engine tools/bench_csv.py).
+# Anything else needs --baseline-model-id.
+GGUF_MODEL_IDS = ((r"^whittle\b", "whittle-ternary-9b"), (r"^qwen3\.?5-9b$", "qwen35-9b"),
+                  (r"^ternary-bonsai-2-9b$", "bonsai2-ternary-9b"))
+# general.file_type: llama_ftype (this fork adds WTG = 96), and PrismML's fork's own numbers
+GGUF_FTYPE = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 7: "Q8_0", 8: "Q5_0", 9: "Q5_1", 10: "Q2_K", 11: "Q3_K_S",
+              12: "Q3_K_M", 13: "Q3_K_L", 14: "Q4_K_S", 15: "Q4_K_M", 16: "Q5_K_S", 17: "Q5_K_M", 18: "Q6_K",
+              19: "IQ2_XXS", 20: "IQ2_XS", 21: "Q2_K_S", 22: "IQ3_XS", 23: "IQ3_XXS", 24: "IQ1_S", 25: "IQ4_NL",
+              26: "IQ3_S", 27: "IQ3_M", 28: "IQ2_S", 29: "IQ2_M", 30: "IQ4_XS", 31: "IQ1_M", 32: "BF16", 36: "TQ1_0",
+              37: "TQ2_0", 38: "MXFP4_MOE", 39: "NVFP4", 40: "Q1_0", 41: "Q2_0", 42: "F8_E4M3", 96: "WTG",
+              141: "PQ2_0", 143: "PTQ1_0"}
+
+
+def gguf_meta(path):
+    """A GGUF's general.name and general.file_type, read from its header ({} if it isn't a GGUF)."""
+    want, out = ("general.name", "general.file_type"), {}
+    size = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+    fmt = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+    with open(path, "rb") as f:
+        if f.read(4) != b"GGUF":
+            return {}
+        u32 = lambda: struct.unpack("<I", f.read(4))[0]  # noqa: E731
+        u64 = lambda: struct.unpack("<Q", f.read(8))[0]  # noqa: E731
+        u32(), u64()
+        for _ in range(u64()):
+            key = f.read(u64()).decode("utf-8", "replace")
+            t = u32()
+            if t == 8:
+                v = f.read(u64()).decode("utf-8", "replace")
+            elif t == 9:  # an array: skipped
+                et, n = u32(), u64()
+                for _ in range(n) if et == 8 else ():
+                    f.seek(u64(), 1)
+                if et != 8:
+                    f.seek(size[et] * n, 1)
+                v = None
+            else:
+                v = struct.unpack(fmt[t], f.read(size[t]))[0]
+            if key in want:
+                out[key.split(".")[1]] = v
+                if len(out) == len(want):
+                    break
+    if "file_type" in out:
+        out["quant"] = GGUF_FTYPE.get(out["file_type"], f"file type {out['file_type']}")
+    return out
+
+
+def gguf_model_id(name):
+    for pat, mid in GGUF_MODEL_IDS:
+        if re.search(pat, (name or "").strip(), re.I):
+            return mid
+    return None
 COLS = {
     "throughput": "device,phase,setting,model,decoding,sampler,engine,basis,value,source,at,by",
     "ttft": "device,prompt,model,setting,engine,value,source,at,by",
@@ -77,6 +136,18 @@ def sh(*cmd):
         return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
     except OSError:
         return ""
+
+
+def top_processes(n=5):
+    """The processes using the most CPU now, as "name 12.3%": what to close when the Mac is busy."""
+    top = []
+    for line in sh("ps", "-Aco", "pcpu=,comm=", "-r").splitlines():
+        f = line.split(None, 1)
+        if len(f) == 2 and f[1].strip() not in ("ps", "macmon"):
+            top.append(f"{f[1].strip()} {f[0]}%")
+        if len(top) == n:
+            break
+    return top
 
 
 # ------------------------------------------------------------------ the machine
@@ -268,8 +339,8 @@ def llama_bench(model, *args, timed=None):
             "build": r.get("build_commit"), "gpu": r.get("gpu_info"), "peak_bytes": peak, "t0": t0, "t1": t1}
 
 
-def bench(model, power, full, smoke):
-    b = {}
+def bench(model, power, full, smoke, b):
+    """Fill b with the model's measurements as each lands, so a run stopped part way keeps them."""
 
     def run(label, *args):
         if power:
@@ -281,28 +352,56 @@ def bench(model, power, full, smoke):
         log(f"  {label}: {x['tps']:.1f} tok/s" + (f", peak footprint beyond the model file {x['peak_bytes'] / 1e9:.2f} GB" if x["peak_bytes"] else ""))
         return x
 
+    def kept(label, *args):
+        """run(), or None with the failure recorded, so one failed measurement doesn't stop the rest."""
+        try:
+            return run(label, *args)
+        except RuntimeError as e:
+            msg = str(e)
+            why = "GPU out of memory" if "OutOfMemory" in msg or "out of memory" in msg.lower() else \
+                (msg.strip().splitlines() or ["failed"])[-1][-300:]
+            b.setdefault("failed", {})[label] = why
+            log(f"  {label}: {why}; going on")
+            return None
+
+    def check_idle(what):
+        """The chip's idle draw before a set of measurements; above IDLE_MAX_W, something else is running."""
+        power.cool()
+        w = power.idle()
+        busy = w > IDLE_MAX_W
+        if busy:
+            top = top_processes()
+            log(f"  {what}: idle {w:.2f} W, above {IDLE_MAX_W:.0f} W: something else is running; measuring anyway, "
+                f"flagged BUSY. The most CPU now: {', '.join(top)}")
+            return w, busy, top
+        return w, busy, []
+
     reps = ["-r", "1"] if smoke else ["-r", "3"]
+    if power and not smoke:  # the speed numbers need an idle Mac too, not only the energy
+        b["idle_w"], b["busy"], b["busy_top"] = check_idle("speed")
     b["tg128"] = run("tg128", "-p", "0", "-n", "128", *reps)
     b["pp512"] = run("pp512", "-p", "512", "-n", "0", *reps)
     if smoke:
         return b
     b["ttft"] = {}
     for P in TTFT_P:
-        x = run(f"ttft {P}", "-p", str(P), "-n", "0", "-r", "1" if P > 1024 else "3")
-        b["ttft"][P] = {**x, "s": P / x["tps"]}
+        x = kept(f"ttft {P}", "-p", str(P), "-n", "0", "-r", "1" if P > 1024 else "3")
+        if x:
+            b["ttft"][P] = {**x, "s": P / x["tps"]}
     b["depth"] = {}
     for d in DEPTHS_FULL if full else DEPTHS:
-        b["depth"][d] = run(f"decode at {d}", "-p", "0", "-n", "128", "-d", str(d), "-r", "1")
+        x = kept(f"decode at {d}", "-p", "0", "-n", "128", "-d", str(d), "-r", "1")
+        if x:
+            b["depth"][d] = x
     if power:
-        power.cool()
-        idle = power.idle()
+        idle, _, top = check_idle("energy")
         x = llama_bench(model, "-p", "0", "-n", "1024", "-r", "1")
         # the decode is the last 1024/tps seconds of the run; the rest is load and llama-bench's warm-up
         w = [s for s in power.window(x["t1"] - 1024 / x["tps"], x["t1"])]
         if w:
             watts = statistics.mean(s[1] for s in w)
             b["energy"] = {"tps": x["tps"], "all_w": watts, "idle_w": idle, "j_per_tok": watts / x["tps"],
-                           "gpu_mhz": statistics.mean(s[3] for s in w), "busy": idle > IDLE_MAX_W}
+                           "gpu_mhz": statistics.mean(s[3] for s in w), "busy": idle > IDLE_MAX_W, "busy_top": top}
             log(f"  energy: {x['tps']:.1f} tok/s at {watts:.2f} W (idle {idle:.2f} W): "
                 f"{b['energy']['j_per_tok']:.3f} J/token")
     return b
@@ -316,9 +415,10 @@ def csv_rows(res, by):
     dev = m["device"]
     where = f"on the {dev} ({m['chip']}, {m['gpu_cores']}-core GPU, {m['mem_gb']:.0f} GB, macOS {m['os']}), {m['power']}"
     rows = {k: [] for k in COLS}
-    clean = not res["smoke"] and m["power"].startswith("AC Power") and res.get("power_after", "").startswith("AC Power")
+    clean = (not res["smoke"] and m["power"].startswith("AC Power") and res.get("power_after", "").startswith("AC Power")
+             and m.get("low_power") is not True)
     for role, a in res["models"].items():
-        model_id = MODEL_IDS[role]
+        model_id = a.get("model_id") or MODEL_IDS[role]  # older results: the role's
         rows["device"].append({"device": dev, "kind": "mac", "chip": m["chip"], "model_id": m["model_id"],
                                "cpu_cores": m["cpu_cores"], "gpu": m["chip"] + " GPU", "gpu_cores": m["gpu_cores"],
                                "metal": m["metal"], "mem_gb": m["mem_gb"], "gpu_budget_gb": m["gpu_budget_gb"], "os": m["os"],
@@ -331,29 +431,36 @@ def csv_rows(res, by):
             continue
         # the results table keeps other runtimes of Whittle apart by the setting ("..., MLX"); this fork's Whittle rows say
         # llama.cpp. The baseline's rows are plain: llama.cpp is how its numbers are always measured.
-        suf = ", llama.cpp" if role == "whittle" else ""
-        kind = "WTG GGUF" if role == "whittle" else "BF16 GGUF"
+        # this fork's Whittle rows say llama.cpp; a baseline's say its quant, unless it is the 16-bit model, whose numbers are
+        # plain (llama.cpp is how they are always measured). Older results without a recorded quant were BF16 baselines.
+        quant = a.get("quant") or ("WTG" if role == "whittle" else "BF16")
+        suf = ", llama.cpp" if role == "whittle" else ("" if quant == "BF16" else f", {quant}")
+        kind = f"{quant} GGUF"
         engine = f"whittle-llama.cpp {res['fork']}, {kind}, Metal (llama-bench -fa 1), f16 KV cache"
         par = (a.get("parity_verdict") or {}).get("result")
         src0 = f"scripts/whittle-bench.py (whittle-llama.cpp {res['fork']}) {where}" + (f"; parity {par}" if par else "")
         base = {"device": dev, "model": model_id, "at": at, "by": by}
-        t = rows["throughput"]
+        # a busy Mac before the speed measurements: they are out; the energy run (its own idle check) may stay
+        busy = b.get("busy")
+        t = rows["throughput"] if not busy else []
 
         def reps(x):
             return f"mean of {x['reps']}" if x["reps"] > 1 else "one run"
 
-        x = b["tg128"]
-        t.append({**base, "phase": "decode", "setting": "tg128" + suf, "decoding": "plain", "sampler": "", "engine": engine,
-                  "basis": "", "value": x["tps"], "source": f"{src0}: llama-bench -p 0 -n 128, {reps(x)}"})
-        x = b["pp512"]
-        t.append({**base, "phase": "prefill", "setting": "pp512" + suf, "decoding": "", "sampler": "", "engine": engine,
-                  "basis": "", "value": x["tps"], "source": f"{src0}: llama-bench -p 512 -n 0, {reps(x)}"})
+        if "tg128" in b:
+            x = b["tg128"]
+            t.append({**base, "phase": "decode", "setting": "tg128" + suf, "decoding": "plain", "sampler": "", "engine": engine,
+                      "basis": "", "value": x["tps"], "source": f"{src0}: llama-bench -p 0 -n 128, {reps(x)}"})
+        if "pp512" in b:
+            x = b["pp512"]
+            t.append({**base, "phase": "prefill", "setting": "pp512" + suf, "decoding": "", "sampler": "", "engine": engine,
+                      "basis": "", "value": x["tps"], "source": f"{src0}: llama-bench -p 512 -n 0, {reps(x)}"})
         for d, x in (b.get("depth") or {}).items():
             t.append({**base, "phase": "decode", "setting": DEPTH_NAME[int(d)] + suf, "decoding": "plain", "sampler": "",
                       "engine": engine, "basis": "", "value": x["tps"],
                       "source": f"{src0}: llama-bench -p 0 -n 128 -d {d}, {reps(x)}"})
-        for P, x in (b.get("ttft") or {}).items():
-            rows["ttft"].append({**base, "prompt": P, "setting": "llama.cpp" if role == "whittle" else "", "engine": engine,
+        for P, x in (b.get("ttft") or {}).items() if not busy else ():
+            rows["ttft"].append({**base, "prompt": P, "setting": suf[2:], "engine": engine,
                                  "value": x["s"] * 1000,
                                  "source": f"{src0}: llama-bench -p {P} -n 0 (a {int(P):,}-token prompt through to the first "
                                            f"token's logits), {reps(x)}"})
@@ -364,8 +471,8 @@ def csv_rows(res, by):
                                    "source": f"{src0}: llama-bench -p 0 -n 1024, macmon all_power {en['all_w']:.2f} W (CPU + GPU "
                                              f"+ ANE + DRAM, not wall power; no idle subtracted, idle {en['idle_w']:.2f} W) "
                                              f"over {en['tps']:.1f} tok/s, GPU {en['gpu_mhz']:.0f} MHz"})
-        mem = [("New chat", b["tg128"], "llama-bench -p 0 -n 128")]
-        if (b.get("depth") or {}).get(4096):
+        mem = [("New chat", b["tg128"], "llama-bench -p 0 -n 128")] if "tg128" in b and not busy else []
+        if (b.get("depth") or {}).get(4096) and not busy:
             mem.append(("4k", b["depth"][4096], "llama-bench -p 0 -n 128 -d 4096"))
         for ctx, x, how in mem:
             rows["memory"].append({"device": dev, "context": ctx + suf, "model": model_id, "part": "file", "engine": engine,
@@ -404,7 +511,8 @@ def summary(res):
          f"{m['gpu_budget_gb']:.1f} GB), macOS {m['os']} ({m['os_build']}); {m['power']}. whittle-llama.cpp {res['fork']}, "
          f"{res['date']}." + (" Smoke check: the numbers are only a check." if res["smoke"] else ""), ""]
     for role, a in res["models"].items():
-        L.append(f"## {a['file']} ({a['bytes'] / 1e9:.2f} GB, sha256 {a['sha256'][:12]})")
+        what = f"{a['name']}, {a['quant']}, " if a.get("name") and a.get("quant") else ""
+        L.append(f"## {a['file']} ({what}{a['bytes'] / 1e9:.2f} GB, sha256 {a['sha256'][:12]})")
         L.append("")
         v = a.get("parity_verdict")
         if v:
@@ -414,13 +522,18 @@ def summary(res):
             L += [f"Not run: {a['skipped']}.", ""]
         b = a.get("bench")
         if b:
-            L += ["| Measure | Value |", "|---|---|", f"| tg128 | {b['tg128']['tps']:.1f} tok/s |",
-                  f"| pp512 | {b['pp512']['tps']:.0f} tok/s |"]
+            L += ["| Measure | Value |", "|---|---|"]
+            if b.get("busy"):
+                L[-2] = "| Measure (BUSY: re-run with the Mac idle) | Value |"
+            if "tg128" in b:
+                L.append(f"| tg128 | {b['tg128']['tps']:.1f} tok/s |")
+            if "pp512" in b:
+                L.append(f"| pp512 | {b['pp512']['tps']:.0f} tok/s |")
             for P, x in (b.get("ttft") or {}).items():
                 L.append(f"| time to first token, {int(P):,} tokens | {x['s'] * 1000:.0f} ms |")
             for d, x in (b.get("depth") or {}).items():
                 L.append(f"| decode at {DEPTH_NAME[int(d)]} | {x['tps']:.1f} tok/s |")
-            for name, x in (("new chat", b["tg128"]), ("4k", (b.get("depth") or {}).get("4096") or (b.get("depth") or {}).get(4096) or {})):
+            for name, x in (("new chat", b.get("tg128") or {}), ("4k", (b.get("depth") or {}).get("4096") or (b.get("depth") or {}).get(4096) or {})):
                 if x.get("peak_bytes"):
                     L.append(f"| memory beyond the model file, {name} (peak footprint) | {x['peak_bytes'] / 1e9:.2f} GB |")
             en = b.get("energy")
@@ -428,6 +541,14 @@ def summary(res):
                 L.append(f"| energy, 1,024-token decode | {en['j_per_tok']:.3f} J/token ({en['all_w']:.1f} W"
                          + (", BUSY: re-run with the Mac idle" if en["busy"] else "") + ") |")
             L.append("")
+            if b.get("failed"):
+                L += ["Not measured: " + "; ".join(f"{k} ({v})" for k, v in b["failed"].items()) + ".", ""]
+            if b.get("busy"):
+                top = ", ".join(b.get("busy_top") or [])
+                L += [f"The Mac drew {b['idle_w']:.1f} W at idle (above {IDLE_MAX_W:.0f} W), so the speed numbers are kept out "
+                      f"of the CSVs" + (f"; using the most CPU then: {top}" if top else "") + ".", ""]
+        if a.get("stopped"):
+            L += [f"Stopped before the end: {a['stopped'].strip().splitlines()[-1] if a['stopped'].strip() else ''}", ""]
     return "\n".join(L) + "\n"
 
 
@@ -440,11 +561,14 @@ def main():
     ap.add_argument("--model", required=True, help="the Whittle GGUF (convert_whittlebin_to_gguf.py's output)")
     ap.add_argument("--baseline", help="also measure this GGUF the same way, e.g. Qwen3.5-9B-BF16.gguf, the model Whittle "
                                        "was made from (it needs a Mac whose GPU may use about 19 GB)")
+    ap.add_argument("--baseline-model-id", help="the baseline's model column in the CSVs (default: from its general.name, "
+                                                "qwen35-9b for Qwen3.5-9B, bonsai2-ternary-9b for Ternary-Bonsai-2-9B)")
     ap.add_argument("--bin-dir", default=str(REPO / "build" / "bin"), help="where llama-bench and llama-whittle-logits are")
     ap.add_argument("--smoke", action="store_true", help="parity, tg128 and pp512 once (minutes; battery is fine)")
     ap.add_argument("--full", action="store_true", help="decode at 16k and 32k too")
     ap.add_argument("--only", default="parity,bench", help="comma list of parity,bench")
     ap.add_argument("--allow-battery", action="store_true", help="bench on battery (no CSV rows)")
+    ap.add_argument("--allow-low-power", action="store_true", help="bench in Low Power Mode (no CSV rows)")
     ap.add_argument("--make-ref", action="store_true", help="write this Mac's parity as the reference for --model")
     ap.add_argument("--engine-ref", help="with --make-ref: the Whittle engine's refs/<sha>.json for the same model, so the "
                                          "check reports the distance to the engine")
@@ -462,6 +586,10 @@ def main():
     only = set(a.only.split(","))
     if "bench" in only and not a.smoke and not power_source().startswith("AC Power") and not a.allow_battery:
         sys.exit(f"on battery ({power_source()}): plug in (or --smoke, or --allow-battery)")
+    if "bench" in only and not a.smoke and low_power() is True and not a.allow_low_power:
+        sys.exit("Low Power Mode is on (pmset -g: lowpowermode 1), which caps the GPU's clock: turn it off in "
+                 "System Settings > Battery > Low Power Mode (Never), or sudo pmset -a lowpowermode 0, "
+                 "then run this again (or --allow-low-power)")
     if "bench" in only and not shutil.which("macmon"):
         log("macmon not found (brew install macmon): no energy, and no cool-down between measurements")
 
@@ -480,8 +608,16 @@ def main():
     for role, p in roles:
         if not p.exists():
             sys.exit(f"{p} not found")
-        log(f"hashing {p.name} ...")
-        res["models"][role] = {"file": p.name, "bytes": p.stat().st_size, "sha256": sha256(p)}
+        meta = gguf_meta(p)  # the file's own model and quant, so a baseline's rows say what it is
+        mid = (a.baseline_model_id if role == "baseline" else None) or gguf_model_id(meta.get("name"))
+        if not mid:
+            sys.exit(f"{p.name} is {meta.get('name') or 'unnamed'} ({meta.get('quant', '?')}): pass --baseline-model-id, "
+                     "its model column in the CSVs")
+        if role == "whittle" and meta.get("quant") != "WTG":
+            sys.exit(f"--model {p.name} is {meta.get('name')} ({meta.get('quant')}), not a Whittle GGUF (WTG): pass it as "
+                     "--baseline")
+        log(f"hashing {p.name} ({meta.get('name')}, {meta.get('quant')}, model {mid}) ...")
+        res["models"][role] = {"file": p.name, "bytes": p.stat().st_size, "sha256": sha256(p), **meta, "model_id": mid}
     save()
 
     if "parity" in only:
@@ -514,7 +650,11 @@ def main():
                     log(f"{p.name}: {x['skipped']}")
                     continue
                 log(f"bench {p.name} ...")
-                x["bench"] = bench(p, power, a.full, a.smoke)
+                try:
+                    bench(p, power, a.full, a.smoke, x.setdefault("bench", {}))
+                except Exception as e:  # keep what was measured, and the other model
+                    x["stopped"] = str(e)[-1500:]
+                    log(f"bench {p.name}: stopped: {str(e)[-1500:]}")
                 save()
         finally:
             if power:
@@ -528,7 +668,7 @@ def main():
     print(text)
     n = sum(len(r) for k, r in rows.items() if k != "device")
     log(f"wrote {path}, {out / 'summary.md'} and {d} ({n} CSV rows"
-        + ("" if clean else "; a smoke check or on battery, so the device only") + f"). Send the whole {out} folder back.")
+        + ("" if clean else "; a smoke check, on battery or in Low Power Mode, so the device only") + f"). Send the whole {out} folder back.")
 
 
 BIN = None

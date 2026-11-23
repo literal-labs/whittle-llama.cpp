@@ -83,6 +83,12 @@ python3 scripts/whittle-bench.py --model ... --baseline Qwen3.5-9B-BF16.gguf    
 Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` with every number as a row and
 the Mac's spec in `device.csv`. Send the whole folder back.
 
+It refuses to measure on battery or in Low Power Mode, which caps the GPU's clock (turn it off in **System
+Settings > Battery**, or `sudo pmset -a lowpowermode 0`). Before each model's measurements it checks that the Mac
+is idle (the chip under 2 W); if not, the numbers are flagged BUSY in `summary.md` and kept out of the CSVs, and
+the log names the processes using the most CPU: close them and run again. A measurement that fails (`--full`'s
+32k on an 8 GB Mac, say) is reported as not measured, and the rest carries on.
+
 The baseline is Qwen3.5-9B as a BF16 GGUF (about 18 GB), made from
 [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) with
 `python3 convert_hf_to_gguf.py <its folder> --outtype bf16 --outfile Qwen3.5-9B-BF16.gguf` (the packages in
