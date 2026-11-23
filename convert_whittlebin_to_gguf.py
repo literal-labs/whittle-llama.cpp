@@ -106,15 +106,23 @@ class WhittleQwen35(Qwen3_5TextModel):
     wb: Whittlebin
 
     def set_type(self) -> None:
-        """Also the moment the metadata is loaded and not yet written: where --hf-dir has no
+        """Also the moment the metadata is loaded and not yet written: the GGUF keeps its name, size and
+        sampling, and nothing else --hf-dir's folder suggests. Where --hf-dir has no
         generation_config.json (an MLX folder, a base model's), the sampling defaults are the
         model card's thinking-mode ones, so llama.cpp does not fall back to its own (temperature 0.8,
         top-k 40) for a model that loops when sampled that way. A generation_config.json that names
         a field still wins."""
         super().set_type()
+        # Only the name, the size and the sampling: gguf.Metadata.load also guesses a basename, finetune,
+        # version, tags, licence and base models from --hf-dir's README and folder name, which for the MLX
+        # folder the README names wrote general.finetune "mlx" and a size label of the folder's "9B".
+        loaded = self.metadata
+        total, shared, expert, count = self.gguf_writer.get_total_parameter_count()
+        self.metadata = gguf.Metadata(name=self.model_name or loaded.name,
+                                      size_label=gguf.size_label(total, shared, expert, count) if total > 0 else None)
         for field, value in CARD_SAMPLING.items():
-            if getattr(self.metadata, field) is None:
-                setattr(self.metadata, field, value)
+            got = getattr(loaded, field)
+            setattr(self.metadata, field, value if got is None else got)
 
     def index_tensors(self, remote_hf_model_id: str | None = None) -> dict[str, Callable[[], Any]]:
         hparams = {**self.hparams, **self.hparams.get("text_config", {})}
