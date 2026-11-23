@@ -22,13 +22,13 @@ latest UI.
 
 ## The model
 
-From the [v15214 release folder](https://drive.google.com/drive/folders/1qJY_1v8_nm-NEhXH7_ziigsnOVWJxosy)
+From the [v14247 release folder](https://drive.google.com/drive/folders/18Suqgut40PcYzyNo5HG1uKWGUPZMPx7C)
 on the Literal Labs Share drive (1. Engineering / Research / Whittle), into `~/whittle-bench/models/`, then
 `shasum -a 256 -c --ignore-missing SHA256SUMS` there:
 
 | File | Size | For | sha256 |
 |---|---|---|---|
-| `whittle-9b-WTG.gguf` | 2.53 GB | the model | `fdbd6e3acad61f131ede1b16d61c199eeba620659d0031009218eb9c9be42e03` |
+| `whittle-9b-WTG.gguf` | 2.53 GB | the model | `4d80dc58ea29d601d6bf22805bbc95d6b28beabaa5b7f801df5812f871627821` |
 | `mmproj-whittle-9b-bf16.gguf` | 0.92 GB | images (optional): its vision tower, Qwen3.5-9B's | `40b39dabccd1879c0fa7436cff9712010657d7b4f9d063e47da3225fa2dc1d2c` |
 | `mmproj-whittle-9b-q8_0.gguf` | 0.62 GB | the same at 8 bits (optional) | `557481efac3cad6885bf2ff7a4739e005c88b73d056d28310772d39c23ae3455` |
 
@@ -36,6 +36,11 @@ on the Literal Labs Share drive (1. Engineering / Research / Whittle), into `~/w
 mmproj files are upstream's `convert_hf_to_gguf.py --mmproj` of the tower, with the served model's image-size
 limits added to their metadata (`clip.vision.image_min_pixels` 65,536 and `image_max_pixels` 802,816), so an
 image takes as many tokens here as on the served model (upstream's Qwen default allows up to 4.2 MP).
+
+The GGUF carries the model card's thinking-mode sampling as its defaults (`general.sampling.*`: temperature
+1.0, top-p 0.95, top-k 20, min-p 0), so llama.cpp uses them unless told otherwise. A presence penalty has
+no GGUF key: add `--presence-penalty 1.5`, as the card recommends. Greedy decoding (`--temp 0`) loops in
+thinking mode.
 
 ## Run it
 
