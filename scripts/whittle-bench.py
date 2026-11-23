@@ -14,7 +14,8 @@ What it runs:
   and argmax agreement. The reference also holds the Whittle engine's argmax over the same text, so the
   check says how far this fork is from the engine too.
 - bench (llama-bench -fa 1 -ngl 99, on mains): tg128 and pp512; time to first token at 128, 512, 1,024
-  and 4,096 prompt tokens (llama-bench -p P -n 0); decode at depth 4k (--full: 16k and 32k too); the
+  and 4,096 prompt tokens (llama-bench -p P -n 0); decode at depth 4k (--full, as whittle-engine's benches:
+  time to first token at 16k and 32k, decode at 16k, 32k and 64k); the
   process's peak memory at a new chat and at 4k; and, with macmon (brew install macmon), the chip's energy
   per token over a 1,024-token decode. Each model in turn; the GPU cools below 50 C before every
   measurement when macmon is there.
@@ -56,10 +57,10 @@ DUMP_TEXT = ("The quick brown fox jumps over the lazy dog. In computer science, 
              "associative array is an abstract data type that maps keys to values. A hash table uses a hash "
              "function to compute an index, also called a hash code, into an array of buckets or slots, from "
              "which the desired value can be found.")
-TTFT_P = (128, 512, 1024, 4096)
+TTFT_P, TTFT_FULL = (128, 512, 1024, 4096), (16384, 32768)
 DEPTHS = (4096,)
-DEPTHS_FULL = (4096, 16384, 32768)
-DEPTH_NAME = {4096: "4k", 16384: "16k", 32768: "32k"}
+DEPTHS_FULL = (4096, 16384, 32768, 65536)
+DEPTH_NAME = {4096: "4k", 16384: "16k", 32768: "32k", 65536: "64k"}
 COOL_C, COOL_MAX_S = 50.0, 600
 COOL_WINDOW_S = 5  # the GPU's temperature is the highest over this many seconds: macmon leaves it out of some reads
 NO_TEMP_S = 30     # no GPU temperature from macmon for this long: measure without waiting for one
@@ -110,6 +111,58 @@ def gguf_meta(path):
     if "file_type" in out:
         out["quant"] = GGUF_FTYPE.get(out["file_type"], f"file type {out['file_type']}")
     return out
+
+
+def gguf_decode_bytes(path):
+    """Bytes of weights a decode step reads from a GGUF: every tensor but the embedding table when the model has its
+    own output head (a token reads one row of it) and the MTP layers (general's nextn_predict_layers, the last
+    blocks; plain decode doesn't run them). The KV cache and recurrent state come on top."""
+    size = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+    fmt = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+    kv, tensors = {}, []
+    with open(path, "rb") as f:
+        if f.read(4) != b"GGUF":
+            return None
+        u32 = lambda: struct.unpack("<I", f.read(4))[0]  # noqa: E731
+        u64 = lambda: struct.unpack("<Q", f.read(8))[0]  # noqa: E731
+        u32()
+        n_t, n_kv = u64(), u64()
+        for _ in range(n_kv):
+            key = f.read(u64()).decode("utf-8", "replace")
+            t = u32()
+            if t == 8:
+                v = f.read(u64()).decode("utf-8", "replace")
+            elif t == 9:
+                et, n = u32(), u64()
+                for _ in range(n) if et == 8 else ():
+                    f.seek(u64(), 1)
+                if et != 8:
+                    f.seek(size[et] * n, 1)
+                v = None
+            else:
+                v = struct.unpack(fmt[t], f.read(size[t]))[0]
+            kv[key] = v
+        for _ in range(n_t):
+            name = f.read(u64()).decode("utf-8", "replace")
+            nd = u32()
+            f.seek(8 * nd + 4, 1)  # dims, type
+            tensors.append((u64(), name))
+        align = kv.get("general.alignment", 32)
+        start = (f.tell() + align - 1) // align * align
+    end = Path(path).stat().st_size - start
+    tensors.sort()
+    arch = kv.get("general.architecture", "")
+    blocks, nextn = kv.get(f"{arch}.block_count", 0), kv.get(f"{arch}.nextn_predict_layers", 0) or 0
+    names = {n for _, n in tensors}
+    total = 0
+    for i, (off, name) in enumerate(tensors):
+        nbytes = (tensors[i + 1][0] if i + 1 < len(tensors) else end) - off
+        if name.startswith("token_embd.") and "output.weight" in names:
+            continue
+        if name.startswith("blk.") and int(name.split(".")[1]) >= blocks - nextn:
+            continue
+        total += nbytes
+    return total
 
 
 def gguf_model_id(name):
@@ -384,7 +437,7 @@ def bench(model, power, full, smoke, b):
     if smoke:
         return b
     b["ttft"] = {}
-    for P in TTFT_P:
+    for P in TTFT_P + (TTFT_FULL if full else ()):
         x = kept(f"ttft {P}", "-p", str(P), "-n", "0", "-r", "1" if P > 1024 else "3")
         if x:
             b["ttft"][P] = {**x, "s": P / x["tps"]}
@@ -527,6 +580,9 @@ def summary(res):
                 L[-2] = "| Measure (BUSY: re-run with the Mac idle) | Value |"
             if "tg128" in b:
                 L.append(f"| tg128 | {b['tg128']['tps']:.1f} tok/s |")
+                if a.get("decode_bytes"):  # how close decode is to the memory's limit (whittle-engine's tg_cli --time bw measures it)
+                    gb = a["decode_bytes"] / 1e9
+                    L.append(f"| weights a decode step reads; tg128's bandwidth | {gb:.2f} GB; {gb * b['tg128']['tps']:.0f} GB/s |")
             if "pp512" in b:
                 L.append(f"| pp512 | {b['pp512']['tps']:.0f} tok/s |")
             for P, x in (b.get("ttft") or {}).items():
@@ -565,7 +621,7 @@ def main():
                                                 "qwen35-9b for Qwen3.5-9B, bonsai2-ternary-9b for Ternary-Bonsai-2-9B)")
     ap.add_argument("--bin-dir", default=str(REPO / "build" / "bin"), help="where llama-bench and llama-whittle-logits are")
     ap.add_argument("--smoke", action="store_true", help="parity, tg128 and pp512 once (minutes; battery is fine)")
-    ap.add_argument("--full", action="store_true", help="decode at 16k and 32k too")
+    ap.add_argument("--full", action="store_true", help="time to first token at 16k and 32k, decode at 16k, 32k and 64k too")
     ap.add_argument("--only", default="parity,bench", help="comma list of parity,bench")
     ap.add_argument("--allow-battery", action="store_true", help="bench on battery (no CSV rows)")
     ap.add_argument("--allow-low-power", action="store_true", help="bench in Low Power Mode (no CSV rows)")
@@ -617,7 +673,8 @@ def main():
             sys.exit(f"--model {p.name} is {meta.get('name')} ({meta.get('quant')}), not a Whittle GGUF (WTG): pass it as "
                      "--baseline")
         log(f"hashing {p.name} ({meta.get('name')}, {meta.get('quant')}, model {mid}) ...")
-        res["models"][role] = {"file": p.name, "bytes": p.stat().st_size, "sha256": sha256(p), **meta, "model_id": mid}
+        res["models"][role] = {"file": p.name, "bytes": p.stat().st_size, "sha256": sha256(p), **meta, "model_id": mid,
+                               "decode_bytes": gguf_decode_bytes(p)}
     save()
 
     if "parity" in only:
