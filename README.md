@@ -71,8 +71,22 @@ tower's image processing is llama.cpp's own, close to but not bit-identical with
 ## Measure it
 
 On a Mac, one command checks the output against a stored reference and runs the standard numbers (tg128,
-pp512, time to first token from 128 to 4,096 tokens, decode at 4k, peak memory, and energy per token with
-`brew install macmon`):
+pp512, time to first token from 128 to 4,096 tokens, decode at 4k, peak memory, and the chip's energy per
+token, which needs `brew install macmon`).
+
+**If you are testing for us:** update and rebuild first, even if you have tested before (`git pull`, then the
+`cmake` lines in [Get it and build it](#get-it-and-build-it)), and put `whittle-9b-WTG.gguf` in
+`~/whittle-bench/models/`. Then, on mains, Low Power Mode off, other apps closed:
+
+| | Command | About |
+|---|---|---|
+| 1 | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke` | 1 min (battery is fine) |
+| 2 | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf` | 2–3 min on an M5; longer on a Mac without a fan, which waits to cool |
+| 3 | with 16 GB of memory or more: step 2 again with `--full` (decode at 16k, 32k and 64k; first token at 16k and 32k) | 10–20 min |
+
+Step 1 should say the parity check passes; send the folder anyway if it doesn't. The
+[Whittle engine](https://github.com/literal-labs/whittle-engine)'s README has the engine's own tests for the same
+Mac, which matter more; run those first.
 
 ```sh
 python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke   # a check, under a minute, battery is fine
@@ -81,7 +95,7 @@ python3 scripts/whittle-bench.py --model ... --baseline Qwen3.5-9B-BF16.gguf    
 ```
 
 Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` with every number as a row and
-the Mac's spec in `device.csv`. Send the whole folder back.
+the Mac's spec in `device.csv`. Zip the whole folder and send it to whoever asked you to test.
 
 It refuses to measure on battery or in Low Power Mode, which caps the GPU's clock (turn it off in **System
 Settings > Battery**, or `sudo pmset -a lowpowermode 0`). Before each model's measurements it checks that the Mac
