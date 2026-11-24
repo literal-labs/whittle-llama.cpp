@@ -13,8 +13,8 @@ llama-cli -m model.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1
 ```
 
 Whittle 9B as a GGUF, ready to run (internal for now): `whittle-9b-WTG.gguf` (2.53 GB, sha256
-`ae3e5afda6c3788643553b6b838082b4813f98e041582ae71ac8f0e7bfd86b4c`) in the
-[whittle-qwen3.5-9b folder](https://drive.google.com/drive/folders/1s96BQENZaywrfhd3gIq7ri4faiXwD65X) on the Literal Labs Share drive, beside the `.whittlebin` it was converted from
+`4d80dc58ea29d601d6bf22805bbc95d6b28beabaa5b7f801df5812f871627821`) in the
+[v14247 release folder](https://drive.google.com/drive/folders/18Suqgut40PcYzyNo5HG1uKWGUPZMPx7C) on the Literal Labs Share drive, beside the `.whittlebin` it was converted from
 and a `SHA256SUMS` (`shasum -a 256 -c SHA256SUMS`). `scripts/whittle-bench.py`'s parity reference is for
 that file.
 
