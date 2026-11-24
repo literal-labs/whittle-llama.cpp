@@ -16,7 +16,8 @@ What it runs:
 - bench (llama-bench -fa 1 -ngl 99, on mains): tg128 and pp512; time to first token at 128, 512, 1,024
   and 4,096 prompt tokens (llama-bench -p P -n 0); decode at depth 4k (--full, as whittle-engine's benches:
   time to first token at 16k and 32k, decode at 16k, 32k and 64k); the
-  process's peak memory at a new chat and at 4k; and, with macmon (brew install macmon), the chip's energy
+  process's peak memory at a new chat and at 4k; and, with macmon (brew install macmon; required unless
+  --no-energy), the chip's energy
   per token over a 1,024-token decode. Each model in turn; the GPU cools below 50 C before every
   measurement when macmon is there.
 
@@ -624,6 +625,7 @@ def main():
     ap.add_argument("--full", action="store_true", help="time to first token at 16k and 32k, decode at 16k, 32k and 64k too")
     ap.add_argument("--only", default="parity,bench", help="comma list of parity,bench")
     ap.add_argument("--allow-battery", action="store_true", help="bench on battery (no CSV rows)")
+    ap.add_argument("--no-energy", action="store_true", help="measure without macmon: no energy and no cool-down")
     ap.add_argument("--allow-low-power", action="store_true", help="bench in Low Power Mode (no CSV rows)")
     ap.add_argument("--make-ref", action="store_true", help="write this Mac's parity as the reference for --model")
     ap.add_argument("--engine-ref", help="with --make-ref: the Whittle engine's refs/<sha>.json for the same model, so the "
@@ -647,6 +649,8 @@ def main():
                  "System Settings > Battery > Low Power Mode (Never), or sudo pmset -a lowpowermode 0, "
                  "then run this again (or --allow-low-power)")
     if "bench" in only and not shutil.which("macmon"):
+        if not (a.smoke or a.no_energy):  # energy is part of every measuring run, as in whittle-engine's benches
+            sys.exit("macmon not found: brew install macmon (it reads the chip's energy; --no-energy measures without it)")
         log("macmon not found (brew install macmon): no energy, and no cool-down between measurements")
 
     m = machine()

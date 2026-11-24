@@ -86,7 +86,7 @@ writes them as a summary and as CSV rows:
 
 ```sh
 cmake -B build && cmake --build build --config Release -j --target llama-bench llama-whittle-logits   # once
-brew install macmon                                                     # optional: energy, and a cool GPU before each measurement
+brew install macmon                                                     # once: energy per token, and a cool GPU before each measurement
 python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --smoke    # minutes, battery is fine
 python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf            # about 15 min, on mains, Mac left alone
 python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --baseline Qwen3.5-9B-BF16.gguf   # + the model it came from
@@ -97,7 +97,7 @@ python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --baseline Qwen3.5-
   The reference also holds the Whittle engine's argmax over the same text (84/84 agree on the M5).
 - **Bench** (`llama-bench -fa 1 -ngl 99`): tg128, pp512, time to first token at 128 to 4,096 tokens,
   decode at a 4k depth (`--full`: 16k and 32k too), peak process memory (`/usr/bin/time -l`) and, with
-  macmon, the chip's energy per token over a 1,024-token decode.
+  macmon, the chip's energy per token over a 1,024-token decode (a measuring run needs macmon; `--no-energy` skips it).
 
 Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` with `throughput.csv`,
 `ttft.csv`, `energy.csv` and `memory.csv` (one row per number, with the device, setting, engine, source,
