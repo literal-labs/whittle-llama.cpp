@@ -207,11 +207,28 @@ def top_processes(n=5):
 # ------------------------------------------------------------------ the machine
 
 
+def energy_mode():
+    """System Settings > Battery's energy mode: "Automatic", "Low Power Mode" or "High Power Mode". A Mac that offers
+    High Power Mode has pmset's three-way powermode (0, 1, 2); the others have lowpowermode alone. "" if neither."""
+    keys = {}
+    for line in sh("pmset", "-g").splitlines():
+        f = line.split()
+        if len(f) == 2 and f[0] in ("powermode", "lowpowermode"):
+            keys[f[0]] = f[1]
+    if "powermode" in keys:
+        return {"0": "Automatic", "1": "Low Power Mode", "2": "High Power Mode"}.get(keys["powermode"], "")
+    if "lowpowermode" in keys:
+        return "Low Power Mode" if keys["lowpowermode"] == "1" else "Automatic"
+    return ""
+
+
 def power_source():
+    """pmset's power source, battery line and energy mode, e.g. "AC Power; 100%; charged; Automatic"."""
     out = sh("pmset", "-g", "batt").splitlines()
     src = out[0].split("'")[1] if out and "'" in out[0] else "?"
     batt = out[1].split("\t")[-1].split(" present")[0] if len(out) > 1 else "?"
-    return f"{src}; {batt}"
+    mode = energy_mode()
+    return f"{src}; {batt}" + (f"; {mode}" if mode else "")
 
 
 def gpu_budget():
@@ -250,12 +267,10 @@ def machine():
 
 
 def low_power():
-    """pmset's lowpowermode: True, False, or "" when this Mac has no such setting."""
-    for line in sh("pmset", "-g").splitlines():
-        f = line.split()
-        if len(f) == 2 and f[0] == "lowpowermode":
-            return f[1] == "1"
-    return ""
+    """Low Power Mode on (lowpowermode 1, or powermode 1 on a Mac with the three-way setting): True or False, or ""
+    when pmset says neither."""
+    mode = energy_mode()
+    return mode == "Low Power Mode" if mode else ""
 
 
 def sha256(path, bufsize=1 << 24):
@@ -637,7 +652,7 @@ def main():
                                          "check reports the distance to the engine")
     ap.add_argument("--by", default=sh("git", "config", "user.name") or sh("id", "-F") or getpass.getuser(),
                     help="who ran it, for the CSVs' by column (default: git config user.name, else the Mac account's full name)")
-    ap.add_argument("--out", help="result directory (default whittle_bench_<Mac>_<date>)")
+    ap.add_argument("--out", help="result directory (default whittle_bench_<Mac>_<date>_<energy mode>)")
     a = ap.parse_args()
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         sys.exit("needs an Apple-silicon Mac")
@@ -659,7 +674,8 @@ def main():
         log("macmon not found (brew install macmon): no energy, and no cool-down between measurements")
 
     m = machine()
-    out = Path(a.out or f"whittle_bench_{m['device'].replace(' ', '_')}_{datetime.date.today()}" + ("_smoke" if a.smoke else ""))
+    slug = {"High Power Mode": "_high-power", "Low Power Mode": "_low-power", "Automatic": "_automatic"}.get(energy_mode(), "")
+    out = Path(a.out or f"whittle_bench_{m['device'].replace(' ', '_')}_{datetime.date.today()}{slug}" + ("_smoke" if a.smoke else ""))
     out.mkdir(parents=True, exist_ok=True)
     log(f"{m['device']}: {m['chip']}, {m['gpu_cores']}-core GPU, {m['mem_gb']:.0f} GB (GPU may use {m['gpu_budget_gb']:.1f}), "
         f"macOS {m['os']}; {m['power']}. Results go to {out}")
