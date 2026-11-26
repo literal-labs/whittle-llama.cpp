@@ -14,17 +14,24 @@
 #include <string>
 #include <vector>
 
-static std::vector<llama_token> parse_ids(const char * s) {
-    std::vector<llama_token> out;
+// Ids separated by commas or spaces; false on anything else (a character strtol cannot start a number at).
+static bool parse_ids(const char * s, std::vector<llama_token> & out) {
+    while (*s == ',' || *s == ' ') {
+        s++;
+    }
     while (*s) {
         char * end = nullptr;
-        out.push_back((llama_token) strtol(s, &end, 10));
+        const long v = strtol(s, &end, 10);
+        if (end == s) {
+            return false;
+        }
+        out.push_back((llama_token) v);
         s = end;
         while (*s == ',' || *s == ' ') {
             s++;
         }
     }
-    return out;
+    return true;
 }
 
 int main(int argc, char ** argv) {
@@ -72,7 +79,10 @@ int main(int argc, char ** argv) {
         ids.resize(n);
         llama_tokenize(vocab, prompt, (int) strlen(prompt), ids.data(), n, false, true);
     } else {
-        ids = parse_ids(ids_s);
+        if (!parse_ids(ids_s, ids)) {
+            fprintf(stderr, "--ids: token ids separated by commas or spaces\n");
+            return 2;
+        }
     }
     if (tokenize) {
         for (size_t i = 0; i < ids.size(); i++) {

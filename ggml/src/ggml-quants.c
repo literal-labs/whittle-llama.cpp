@@ -5682,6 +5682,13 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
                         fprintf(stderr, "%s: invalid row scale in block %zu of a WTG row\n", __func__, i);
                         return false;
                     }
+                    // the M5 prefill kernel packs the levels as int8: up to 127
+                    for (int j = 0; j < QK_WTG / 128; ++j) {
+                        if (q[i].l[j] > 127) {
+                            fprintf(stderr, "%s: level %d above 127 in block %zu of a WTG row\n", __func__, q[i].l[j], i);
+                            return false;
+                        }
+                    }
                 }
             } break;
         case GGML_TYPE_WTG_A:

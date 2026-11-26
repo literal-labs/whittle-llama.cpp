@@ -11,8 +11,9 @@ What it runs:
 
 - parity: every position's logits over a fixed text (llama-whittle-logits --dump, on the GPU), against
   scripts/whittle-bench-refs/<model sha256[:12]>.json: the dump's sha256 (equal = bit-identical logits)
-  and argmax agreement. The reference also holds the Whittle engine's argmax over the same text, so the
-  check says how far this fork is from the engine too.
+  and argmax agreement. Then the same text a token at a time (--step: the decode kernels and single-token
+  attention), gated against the reference's own step run, else the Whittle engine's argmax over the same
+  text (which the reference also holds; the engine's dump is token by token).
 - bench (llama-bench -fa 1 -ngl 99, on mains): tg128 and pp512; time to first token at 128, 512, 1,024
   and 4,096 prompt tokens (llama-bench -p P -n 0); decode at depth 4k (--full, as whittle-engine's benches:
   time to first token at 16k and 32k, decode at 16k, 32k and 64k); the
@@ -263,7 +264,7 @@ def machine():
             "metal": (gpu.get("spdisplays_mtlgpufamilysupport") or "").replace("spdisplays_metal", "Metal "),
             "mem_gb": int(sh("sysctl", "-n", "hw.memsize")) / 2**30, "gpu_budget_gb": gpu_budget() / 2**30,
             "os": platform.mac_ver()[0], "os_build": sh("sw_vers", "-buildVersion"), "power": power_source(),
-            "low_power": low_power()}
+            "low_power": low_power(), "macmon": macmon_version()}
 
 
 def low_power():
@@ -289,9 +290,18 @@ def fork_rev():
 # ------------------------------------------------------------------ power and heat (macmon)
 
 
+def macmon_version():
+    """macmon's version ("0.8.2"), or "" without it: what its power fields mean moved between versions."""
+    try:
+        out = subprocess.run(["macmon", "--version"], capture_output=True, text=True).stdout.split()
+    except OSError:
+        return ""
+    return out[-1] if out else ""
+
+
 class Power:
-    """macmon pipe sampler (W): all_power = CPU + GPU + ANE (macmon reports DRAM apart, as ram_power, kept as the
-    last field), and the GPU's temperature."""
+    """macmon pipe sampler (W): CPU + GPU + ANE, summed from macmon's parts (macmon 0.12's all_power adds DRAM, 0.8's
+    does not), the GPU's temperature and clock, and DRAM (ram_power + gpu_ram_power) as the last field."""
 
     def __init__(self):
         self.p = subprocess.Popen(["macmon", "pipe", "-i", "200"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -303,8 +313,9 @@ class Power:
         for line in self.p.stdout:
             try:
                 d = json.loads(line)
-                self.samples.append((time.time(), d["all_power"], d["temp"]["gpu_temp_avg"], d["gpu_freq_mhz"],
-                                     d.get("ram_power", 0.0)))
+                chip = d["cpu_power"] + d["gpu_power"] + d.get("ane_power", 0.0)
+                self.samples.append((time.time(), chip, d["temp"]["gpu_temp_avg"], d["gpu_freq_mhz"],
+                                     d.get("ram_power", 0.0) + d.get("gpu_ram_power", 0.0)))
             except (ValueError, KeyError):
                 pass
 
@@ -353,10 +364,12 @@ def logits_tool(*args, model, ngl=99):
     return p.stdout.strip()
 
 
-def parity(model, out, n_vocab=None):
+def parity(model, out, n_vocab=None, step=False):
+    """Every position's logits over the fixed text: as one batch (the prefill kernels), or with step a token at a
+    time (--step: the decode kernels and single-token attention)."""
     ids = logits_tool("-p", DUMP_TEXT, "--tokenize", model=model, ngl=0)
     dump = out / "parity_logits.f32"
-    logits_tool("--ids", ids, "--dump", str(dump), model=model)
+    logits_tool("--ids", ids, "--dump", str(dump), *(["--step"] if step else []), model=model)
     raw = dump.read_bytes()
     n = len(ids.split(","))
     nv = len(raw) // 4 // n
@@ -369,7 +382,8 @@ def parity(model, out, n_vocab=None):
     return res
 
 
-def parity_verdict(p, ref):
+def parity_verdict(p, ref, ps=None):
+    """p: the one-batch run (prefill kernels); ps: the token-at-a-time run (decode kernels), gated as well."""
     if not ref:
         return {"result": "no reference for this model file: nothing to compare with"}
     r = ref["parity"]
@@ -389,6 +403,23 @@ def parity_verdict(p, ref):
         v["result"] = f"PASS (argmax {agree}/{p['positions']} against the {v['ref_device']}, logits not bit-identical)"
     else:
         v["result"] = f"FAIL (argmax {agree}/{p['positions']} against the {v['ref_device']})"
+    if ps:  # the decode kernels: against the reference's own step run, else the engine's (its dump is token by token)
+        n = ps["positions"]
+        rs = ref.get("parity_step")
+        want, whom = ((rs["argmax"], f"the {v['ref_device']}") if rs and rs.get("ids") == ps["ids"] else
+                      (eng, "the Whittle engine") if eng and len(eng) == n else (None, None))
+        v["step_logits"] = ("bit-identical" if rs and ps["sha256"] == rs.get("sha256") else "differ") if rs else None
+        v["step_vs_batch"] = f"{sum(a == b for a, b in zip(ps['argmax'], p['argmax']))}/{n}"
+        if want:
+            sa = sum(a == b for a, b in zip(ps["argmax"], want))
+            v["step_argmax"] = f"{sa}/{n} against {whom}"
+            ok = v["step_logits"] == "bit-identical" or sa >= n - 2
+            v["result"] += (f"; decode (a token at a time): argmax {sa}/{n} against {whom}" if ok else
+                            f"; FAIL decode (a token at a time): argmax {sa}/{n} against {whom}")
+            if not ok and v["result"].startswith("PASS"):
+                v["result"] = "FAIL: " + v["result"]
+        else:
+            v["result"] += "; decode (a token at a time): no reference to compare with"
     return v
 
 
@@ -540,8 +571,8 @@ def csv_rows(res, by):
         if en and not en["busy"]:
             rows["energy"].append({**base, "setting": "New chat, 1,024-token decode" + suf, "decoding": "plain", "sampler": "",
                                    "engine": engine, "basis": "", "value": en["j_per_tok"],
-                                   "source": f"{src0}: llama-bench -p 0 -n 1024, macmon all_power {en['all_w']:.2f} W (CPU + GPU "
-                                             f"+ ANE; DRAM, which macmon reports apart, not included"
+                                   "source": f"{src0}: llama-bench -p 0 -n 1024, macmon CPU + GPU + ANE {en['all_w']:.2f} W (DRAM, "
+                                             f"which macmon reports apart, not included"
                                              + (f": {en['ram_w']:.2f} W more" if en.get("ram_w") is not None else "")
                                              + f"; not wall power; no idle subtracted, idle {en['idle_w']:.2f} W) "
                                              f"over {en['tps']:.1f} tok/s, GPU {en['gpu_mhz']:.0f} MHz"})
@@ -706,17 +737,19 @@ def main():
         a_w = res["models"]["whittle"]
         log("parity: every position's logits over a fixed text ...")
         a_w["parity"] = parity(roles[0][1], out)
+        log("parity: the same text a token at a time (the decode kernels) ...")
+        a_w["parity_step"] = parity(roles[0][1], out, step=True)
         ref_path = REFS / f"{a_w['sha256'][:12]}.json"
         if a.make_ref:
             ref = {"machine": m, "fork": res["fork"], "date": res["date"], "model": {k: a_w[k] for k in ("file", "sha256")},
-                   "parity": a_w["parity"]}
+                   "parity": a_w["parity"], "parity_step": a_w["parity_step"]}
             if a.engine_ref:
                 ref["engine_argmax"] = json.loads(Path(a.engine_ref).read_text())["parity"]["dump"]["argmax"]
             REFS.mkdir(exist_ok=True)
             ref_path.write_text(json.dumps(ref, indent=1))
             log(f"wrote the reference {ref_path}")
         ref = json.loads(ref_path.read_text()) if ref_path.exists() else None
-        a_w["parity_verdict"] = parity_verdict(a_w["parity"], ref)
+        a_w["parity_verdict"] = parity_verdict(a_w["parity"], ref, a_w["parity_step"])
         log(f"parity: {a_w['parity_verdict']['result']}")
         save()
 

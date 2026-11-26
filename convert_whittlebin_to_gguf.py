@@ -80,6 +80,8 @@ def wtg_rows(wb: Whittlebin, prefix: str) -> np.ndarray:
     n, k = pn.shape[0], pn.shape[1] * 4
     if k % BLOCK or lv.shape != (n, k // 128) or g.shape != (n,):
         raise SystemExit(f"{prefix}: unexpected shapes {pn.shape} {lv.shape} {g.shape}")
+    if lv.size and int(lv.max()) > 127:  # the M5 prefill kernel packs the levels as int8
+        raise SystemExit(f"{prefix}: level {int(lv.max())} above 127, which WTG's int8 prefill path cannot hold")
     nb = k // BLOCK
     out = np.empty((n, nb, 136), dtype=np.uint8)
     out[:, :, 0:4] = np.ascontiguousarray(g, dtype=np.float32).view(np.uint8).reshape(n, 1, 4)
