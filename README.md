@@ -22,13 +22,13 @@ latest UI.
 
 ## The model
 
-From the [v14247 release folder](https://drive.google.com/drive/folders/18Suqgut40PcYzyNo5HG1uKWGUPZMPx7C)
+From the [v15841 release folder](https://drive.google.com/drive/folders/17Owy1jgfvVtwyjFA9EaP9sbIVvAhDzlO)
 on the Literal Labs Share drive (1. Engineering / Research / Whittle), into `~/whittle-bench/models/`, then
 `shasum -a 256 -c --ignore-missing SHA256SUMS` there:
 
 | File | Size | For | sha256 |
 |---|---|---|---|
-| `whittle-9b-WTG.gguf` | 2.53 GB | the model | `4d80dc58ea29d601d6bf22805bbc95d6b28beabaa5b7f801df5812f871627821` |
+| `whittle-9b-WTG.gguf` | 2.53 GB | the model | `d3e817ae860c8cd877e34a308bb149be36cc2cca26a105c1e449a1aff32d4a77` |
 | `mmproj-whittle-9b-bf16.gguf` | 0.92 GB | images (optional): its vision tower, Qwen3.5-9B's | `40b39dabccd1879c0fa7436cff9712010657d7b4f9d063e47da3225fa2dc1d2c` |
 | `mmproj-whittle-9b-q8_0.gguf` | 0.62 GB | the same at 8 bits (optional) | `557481efac3cad6885bf2ff7a4739e005c88b73d056d28310772d39c23ae3455` |
 
