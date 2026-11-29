@@ -7,12 +7,12 @@ unchanged): `git clone --branch whittle https://github.com/literal-labs/whittle-
 A model ships as a `.whittlebin`. `convert_whittlebin_to_gguf.py` turns it into a GGUF:
 
 ```sh
-python convert_whittlebin_to_gguf.py model.whittlebin --hf-dir <Qwen3.5 dir> --outfile model.gguf [--name "Whittle 9B"]
-llama-cli -m model.gguf -ngl 99 -fa 1
-llama-cli -m model.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
+python convert_whittlebin_to_gguf.py model.whittlebin --hf-dir <Qwen3.5 dir> --outfile whittle-9b-WTG2_0.gguf [--name "Whittle 9B"]
+llama-cli -m whittle-9b-WTG2_0.gguf -ngl 99 -fa 1
+llama-cli -m whittle-9b-WTG2_0.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
 ```
 
-Whittle 9B as a GGUF, ready to run (internal for now): `whittle-9b-WTG.gguf` (2.53 GB, sha256
+Whittle 9B as a GGUF, ready to run (internal for now): `whittle-9b-WTG2_0.gguf` (released as `whittle-9b-WTG.gguf`; 2.53 GB, sha256
 `d3e817ae860c8cd877e34a308bb149be36cc2cca26a105c1e449a1aff32d4a77`) in the
 [v15841 release folder](https://drive.google.com/drive/folders/17Owy1jgfvVtwyjFA9EaP9sbIVvAhDzlO) on the Literal Labs Share drive, beside the `.whittlebin` it was converted from
 and a `SHA256SUMS` (`shasum -a 256 -c SHA256SUMS`). `scripts/whittle-bench.py`'s parity reference is for
@@ -35,13 +35,13 @@ Three ggml types carry it (`ggml/src/ggml-common.h`):
 
 | type | holds | bits a weight |
 |---|---|---|
-| `WTG` | the ternary weights as (P, N) masks per 32 inputs, a level `L` per 128, the row scale `gw` | 2.125 |
+| `WTG2_0` (was `WTG`) | the ternary weights as (P, N) masks per 32 inputs, a level `L` per 128, the row scale `gw` | 2.125 |
 | `WTG_A` | an input's code: `sx`, the int8 `q`, and `q` as bit-planes (for popcount GEMVs) | (activations only) |
 | `WTG_E` | the embedding, ternary in the rotated basis with a scale per 128; a lookup rotates it back | 2.25 |
 
 The graph codes each linear's input once (`build_wtg_input`, a `CPY` to `WTG_A`), so the linears that read
 the same input share the code. The head adds a second ternary head (the plane) on 32,768 vocabulary
-rows, in bf16 (`build_whittle_head`). `WTG` has no `to_float`, so no backend can dequantize it and multiply
+rows, in bf16 (`build_whittle_head`). `WTG2_0` has no `to_float`, so no backend can dequantize it and multiply
 it by an input that has not been rotated.
 
 ## Correctness
@@ -87,9 +87,9 @@ writes them as a summary and as CSV rows:
 ```sh
 cmake -B build && cmake --build build --config Release -j --target llama-bench llama-whittle-logits   # once
 brew install macmon                                                     # once: energy per token, and a cool GPU before each measurement
-python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --smoke    # minutes, battery is fine
-python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf            # about 15 min, on mains, Mac left alone
-python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --baseline Qwen3.5-9B-BF16.gguf   # + the model it came from
+python3 scripts/whittle-bench.py --model whittle-9b-WTG2_0.gguf --smoke    # minutes, battery is fine
+python3 scripts/whittle-bench.py --model whittle-9b-WTG2_0.gguf            # about 15 min, on mains, Mac left alone
+python3 scripts/whittle-bench.py --model whittle-9b-WTG2_0.gguf --baseline Qwen3.5-9B-BF16.gguf   # + the model it came from
 ```
 
 - **Parity:** every position's logits over a fixed text, against `scripts/whittle-bench-refs/<model
@@ -139,5 +139,5 @@ and the GEMV and the GEMMs rounded to bf16 differently.
   the rest is attention, DeltaNet and the input codes, in llama.cpp's kernels.
 - With MTP, greedy output is not identical to plain greedy. The verify batch's attention and DeltaNet run
   different kernels from a one-token step, so near-ties can flip. MTP 2 is no faster than none yet.
-- CUDA, Vulkan and other backends: WTG falls back to the CPU there.
+- CUDA, Vulkan and other backends: WTG2_0 falls back to the CPU there.
 - A GGUF export in the training pipeline, next to the whittlebin one.

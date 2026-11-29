@@ -261,7 +261,7 @@ extern "C" {
         GGML_TYPE_Q2_0    = 42,
         GGML_TYPE_F8_E4M3 = 43,
         // Whittle ternary-grouped (this fork): ids kept clear of upstream's so its GGUFs stay unambiguous
-        GGML_TYPE_WTG     = 96, // ternary weights, a level per 128 inputs and a scale per row; inputs block-rotated (see ggml-common.h)
+        GGML_TYPE_WTG2_0  = 96, // WTG2_0 (was WTG): ternary weights as 2-bit (P, N) masks, a level per 128 inputs and a scale per row; inputs block-rotated (see ggml-common.h)
         GGML_TYPE_WTG_A   = 97, // WTG's activation code: rotated, int8, one scale per row (vec_dot_type only)
         GGML_TYPE_WTG_E   = 98, // ternary embedding rows in the rotated basis, a scale per 128; lookups rotate back
         GGML_TYPE_COUNT   = 99,
@@ -320,7 +320,7 @@ extern "C" {
         GGML_FTYPE_MOSTLY_Q1_0    = 27, // except 1d tensors
         GGML_FTYPE_MOSTLY_Q2_0    = 28, // except 1d tensors
         GGML_FTYPE_MOSTLY_F8_E4M3 = 29, // except 1d tensors
-        GGML_FTYPE_MOSTLY_WTG     = 96, // except 1d tensors
+        GGML_FTYPE_MOSTLY_WTG2_0  = 96, // except 1d tensors
     };
 
     // available tensor operations:

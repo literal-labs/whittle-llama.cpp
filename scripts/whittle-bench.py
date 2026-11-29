@@ -3,9 +3,9 @@
 summary and as CSV rows.
 
     cmake -B build && cmake --build build --config Release -j --target llama-bench llama-whittle-logits   # once
-    python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --smoke          # minutes, battery is fine
-    python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf                  # ~20 min, on mains
-    python3 scripts/whittle-bench.py --model whittle-9b-WTG.gguf --baseline Qwen3.5-9B-BF16.gguf   # + the model it came from
+    python3 scripts/whittle-bench.py --model whittle-9b-WTG2_0.gguf --smoke          # minutes, battery is fine
+    python3 scripts/whittle-bench.py --model whittle-9b-WTG2_0.gguf                  # ~20 min, on mains
+    python3 scripts/whittle-bench.py --model whittle-9b-WTG2_0.gguf --baseline Qwen3.5-9B-BF16.gguf   # + the model it came from
 
 What it runs:
 
@@ -72,12 +72,12 @@ MODEL_IDS = {"whittle": "whittle-ternary-9b", "baseline": "qwen35-9b"}
 # Anything else needs --baseline-model-id.
 GGUF_MODEL_IDS = ((r"^whittle\b", "whittle-ternary-9b"), (r"^qwen3\.?5-9b$", "qwen35-9b"),
                   (r"^ternary-bonsai-2-9b$", "bonsai2-ternary-9b"))
-# general.file_type: llama_ftype (this fork adds WTG = 96), and PrismML's fork's own numbers
+# general.file_type: llama_ftype (this fork adds WTG2_0 = 96, once called WTG), and PrismML's fork's own numbers
 GGUF_FTYPE = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 7: "Q8_0", 8: "Q5_0", 9: "Q5_1", 10: "Q2_K", 11: "Q3_K_S",
               12: "Q3_K_M", 13: "Q3_K_L", 14: "Q4_K_S", 15: "Q4_K_M", 16: "Q5_K_S", 17: "Q5_K_M", 18: "Q6_K",
               19: "IQ2_XXS", 20: "IQ2_XS", 21: "Q2_K_S", 22: "IQ3_XS", 23: "IQ3_XXS", 24: "IQ1_S", 25: "IQ4_NL",
               26: "IQ3_S", 27: "IQ3_M", 28: "IQ2_S", 29: "IQ2_M", 30: "IQ4_XS", 31: "IQ1_M", 32: "BF16", 36: "TQ1_0",
-              37: "TQ2_0", 38: "MXFP4_MOE", 39: "NVFP4", 40: "Q1_0", 41: "Q2_0", 42: "F8_E4M3", 96: "WTG",
+              37: "TQ2_0", 38: "MXFP4_MOE", 39: "NVFP4", 40: "Q1_0", 41: "Q2_0", 42: "F8_E4M3", 96: "WTG2_0",
               141: "PQ2_0", 143: "PTQ1_0"}
 
 
@@ -536,7 +536,7 @@ def csv_rows(res, by):
         # llama.cpp. The baseline's rows are plain: llama.cpp is how its numbers are always measured.
         # this fork's Whittle rows say llama.cpp; a baseline's say its quant, unless it is the 16-bit model, whose numbers are
         # plain (llama.cpp is how they are always measured). Older results without a recorded quant were BF16 baselines.
-        quant = a.get("quant") or ("WTG" if role == "whittle" else "BF16")
+        quant = a.get("quant") or ("WTG2_0" if role == "whittle" else "BF16")
         suf = ", llama.cpp" if role == "whittle" else ("" if quant == "BF16" else f", {quant}")
         kind = f"{quant} GGUF"
         engine = f"whittle-llama.cpp {res['fork']}, {kind}, Metal (llama-bench -fa 1), f16 KV cache"
@@ -725,8 +725,8 @@ def main():
         if not mid:
             sys.exit(f"{p.name} is {meta.get('name') or 'unnamed'} ({meta.get('quant', '?')}): pass --baseline-model-id, "
                      "its model column in the CSVs")
-        if role == "whittle" and meta.get("quant") != "WTG":
-            sys.exit(f"--model {p.name} is {meta.get('name')} ({meta.get('quant')}), not a Whittle GGUF (WTG): pass it as "
+        if role == "whittle" and meta.get("quant") != "WTG2_0":
+            sys.exit(f"--model {p.name} is {meta.get('name')} ({meta.get('quant')}), not a Whittle GGUF (WTG2_0): pass it as "
                      "--baseline")
         log(f"hashing {p.name} ({meta.get('name')}, {meta.get('quant')}, model {mid}) ...")
         res["models"][role] = {"file": p.name, "bytes": p.stat().st_size, "sha256": sha256(p), **meta, "model_id": mid,

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Convert a Whittle ternary-grouped ``.whittlebin`` (a ternary Qwen3.5) into a GGUF this fork runs.
 
-    python convert_whittlebin_to_gguf.py model.whittlebin --hf-dir <Qwen3.5 dir> --outfile model.gguf
+    python convert_whittlebin_to_gguf.py model.whittlebin --hf-dir <Qwen3.5 dir> --outfile whittle-9b-WTG2_0.gguf
 
 ``--hf-dir`` holds the model's ``config.json``, ``tokenizer.json`` and ``tokenizer_config.json``: the
 checkpoint's own, or the base model's (Qwen/Qwen3.5-9B for a 9B), whose tokenizer it shares. The
 hyperparameters and vocabulary are written exactly as ``convert_hf_to_gguf.py`` writes them for
 Qwen3.5; the weights come from the whittlebin, bit for bit:
 
-- each ternary-grouped linear (``<name>.pn`` (P, N) masks, ``.levels``, ``.wscale``) becomes a ``WTG``
+- each ternary-grouped linear (``<name>.pn`` (P, N) masks, ``.levels``, ``.wscale``) becomes a ``WTG2_0``
   tensor: blocks of 512 inputs, each ``[row scale f32][4 levels u8][16 (P, N) u32 pairs]``;
-- the head's plane becomes ``output_plane.weight`` (WTG) and ``output_plane_rows`` (I64);
+- the head's plane becomes ``output_plane.weight`` (WTG2_0) and ``output_plane_rows`` (I64);
 - the ternary embedding (``token_embd.pn``, ``.gscale``) becomes a ``WTG_E`` table (a lookup rotates it
   back), or a dense ``token_embd.weight`` stays BF16;
 - the norms are already ``1 + w`` in the whittlebin, as llama.cpp's Qwen3.5 expects;
@@ -75,13 +75,13 @@ class Whittlebin:
 
 
 def wtg_rows(wb: Whittlebin, prefix: str) -> np.ndarray:
-    """A ternary-grouped linear as WTG rows: u8 [N, K/512 * 136]."""
+    """A ternary-grouped linear as WTG2_0 rows: u8 [N, K/512 * 136]."""
     pn, lv, g = wb.get(f"{prefix}.pn"), wb.get(f"{prefix}.levels"), wb.get(f"{prefix}.wscale")
     n, k = pn.shape[0], pn.shape[1] * 4
     if k % BLOCK or lv.shape != (n, k // 128) or g.shape != (n,):
         raise SystemExit(f"{prefix}: unexpected shapes {pn.shape} {lv.shape} {g.shape}")
     if lv.size and int(lv.max()) > 127:  # the M5 prefill kernel packs the levels as int8
-        raise SystemExit(f"{prefix}: level {int(lv.max())} above 127, which WTG's int8 prefill path cannot hold")
+        raise SystemExit(f"{prefix}: level {int(lv.max())} above 127, which WTG2_0's int8 prefill path cannot hold")
     nb = k // BLOCK
     out = np.empty((n, nb, 136), dtype=np.uint8)
     out[:, :, 0:4] = np.ascontiguousarray(g, dtype=np.float32).view(np.uint8).reshape(n, 1, 4)
@@ -153,7 +153,7 @@ class WhittleQwen35(Qwen3_5TextModel):
         signs = wb.get("rot.signs")
         want = np.array([-1.0 if (SIGNS[i >> 5] >> (i & 31)) & 1 else 1.0 for i in range(BLOCK)], dtype=np.float32)
         if not np.array_equal(signs, want) or float(wb.get("rot.scale")[0]) != SCALE:
-            raise SystemExit("the whittlebin's block rotation is not the one WTG is defined with")
+            raise SystemExit("the whittlebin's block rotation is not the one WTG2_0 is defined with")
 
         W = gguf.GGMLQuantizationType
         names = gguf.TENSOR_NAMES
@@ -170,7 +170,7 @@ class WhittleQwen35(Qwen3_5TextModel):
 
         def lin(name: str, prefix: str, rows: np.ndarray | None = None) -> None:
             r = wtg_rows(wb, prefix)
-            add(name, r if rows is None else r[rows], W.WTG)
+            add(name, r if rows is None else r[rows], W.WTG2_0)
 
         def tn(t: gguf.MODEL_TENSOR, bid: int | None = None, suffix: str = ".weight") -> str:
             return names[t].format(bid=bid) + suffix
@@ -241,7 +241,7 @@ def main() -> None:
     WhittleQwen35.wb = Whittlebin(args.whittlebin)
     if args.no_mtp:
         WhittleQwen35.no_mtp = True
-    model = WhittleQwen35(args.hf_dir, gguf.LlamaFileType.MOSTLY_WTG, args.outfile, eager=True,
+    model = WhittleQwen35(args.hf_dir, gguf.LlamaFileType.MOSTLY_WTG2_0, args.outfile, eager=True,
                           model_name=args.name)
     model.write()
     logger.info(f"wrote {args.outfile} ({args.outfile.stat().st_size / 1e9:.2f} GB)")

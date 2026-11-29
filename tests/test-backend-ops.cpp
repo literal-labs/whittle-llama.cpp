@@ -2683,7 +2683,7 @@ struct test_mul_mat_wtg : public test_case {
     test_mul_mat_wtg(int64_t k = 512, int64_t n = 64, int64_t m = 1) : k(k), n(n), m(m) {}
 
     ggml_tensor * build_graph(ggml_context * ctx) override {
-        ggml_tensor * w = ggml_new_tensor_2d(ctx, GGML_TYPE_WTG, k, n);
+        ggml_tensor * w = ggml_new_tensor_2d(ctx, GGML_TYPE_WTG2_0, k, n);
         ggml_set_name(w, "w");
         ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, k, m);
         ggml_set_name(x, "x");
@@ -2698,7 +2698,7 @@ struct test_mul_mat_wtg : public test_case {
             if (t->op != GGML_OP_NONE) {
                 continue; // the coded input and the output are computed
             }
-            if (t->type != GGML_TYPE_WTG) {
+            if (t->type != GGML_TYPE_WTG2_0) {
                 init_tensor_uniform(t);
                 continue;
             }
