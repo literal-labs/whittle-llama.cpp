@@ -7115,7 +7115,8 @@ class GGMLQuantizationType(IntEnum):
     Q1_0    = 41
     Q2_0    = 42
     F8_E4M3 = 43
-    WTG     = 96  # Whittle ternary-grouped (this fork)
+    WTG2_0  = 96  # Whittle ternary, 2-bit (P, N) masks (this fork)
+    WTG     = 96  # WTG2_0's old name, an alias so older scripts still work
     WTG_A   = 97
     WTG_E   = 98
 
@@ -7175,7 +7176,8 @@ class LlamaFileType(IntEnum):
     MOSTLY_Q1_0          = 40  # except 1d tensors
     MOSTLY_Q2_0          = 41  # except 1d tensors
     MOSTLY_F8_E4M3       = 42  # except 1d tensors
-    MOSTLY_WTG           = 96  # except 1d tensors (Whittle ternary-grouped, this fork)
+    MOSTLY_WTG2_0        = 96  # except 1d tensors (Whittle ternary, 2-bit P/N masks, this fork)
+    MOSTLY_WTG           = 96  # MOSTLY_WTG2_0's old name (alias)
 
     GUESSED              = 1024  # not specified in the model file
 
@@ -7363,7 +7365,7 @@ GGML_QUANT_SIZES: dict[GGMLQuantizationType, tuple[int, int]] = {
     GGMLQuantizationType.Q1_0:    (128, 2 + 16),
     GGMLQuantizationType.Q2_0:    (64, 2 + 16),
     GGMLQuantizationType.F8_E4M3: (1, 1),
-    GGMLQuantizationType.WTG:     (512, 4 + 4 + 128),
+    GGMLQuantizationType.WTG2_0:  (512, 4 + 4 + 128),
     GGMLQuantizationType.WTG_A:   (512, 16 + 512 + 512),
     GGMLQuantizationType.WTG_E:   (512, 16 + 128),
 }

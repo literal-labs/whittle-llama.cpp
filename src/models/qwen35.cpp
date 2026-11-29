@@ -494,7 +494,7 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn_linear(
     // A Whittle ternary-grouped ssm_out reads its input in 512-blocks rotated in the checkpoint's own
     // (grouped by K head) V order, so its columns cannot be reordered to the tiled order the rest of the
     // layer uses: put the activation back in grouped order instead.
-    if (model.layers[il].ssm_out->type == GGML_TYPE_WTG && num_v_heads != num_k_heads) {
+    if (model.layers[il].ssm_out->type == GGML_TYPE_WTG2_0 && num_v_heads != num_k_heads) {
         const int64_t rep = num_v_heads / num_k_heads;
         ggml_tensor * x = ggml_reshape_4d(ctx0, ggml_cont(ctx0, final_output), head_v_dim, num_k_heads, rep, n_seq_tokens * n_seqs);
         x = ggml_cont(ctx0, ggml_permute(ctx0, x, 0, 2, 1, 3)); // tiled [hd, nk, rep] -> grouped [hd, rep, nk]

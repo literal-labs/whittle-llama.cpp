@@ -1908,9 +1908,9 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
         case GGML_OP_SOLVE_TRI:
             return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_F32;
         case GGML_OP_MUL_MAT:
-            if (op->src[0]->type == GGML_TYPE_WTG || op->src[1]->type == GGML_TYPE_WTG_A) {
+            if (op->src[0]->type == GGML_TYPE_WTG2_0 || op->src[1]->type == GGML_TYPE_WTG_A) {
                 // Whittle ternary-grouped: only on its coded input, as 2-D products
-                return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_WTG && op->src[1]->type == GGML_TYPE_WTG_A &&
+                return has_simdgroup_reduction && op->src[0]->type == GGML_TYPE_WTG2_0 && op->src[1]->type == GGML_TYPE_WTG_A &&
                     ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]) &&
                     op->src[0]->ne[2] == 1 && op->src[0]->ne[3] == 1 && op->src[1]->ne[2] == 1 && op->src[1]->ne[3] == 1;
             }
@@ -2003,7 +2003,7 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             if (op->src[0]->type == GGML_TYPE_WTG_E) {
                 return op->src[0]->ne[3] == 1 && op->src[1]->ne[2] == 1;
             }
-            return op->src[0]->type != GGML_TYPE_WTG && op->src[0]->type != GGML_TYPE_WTG_A &&
+            return op->src[0]->type != GGML_TYPE_WTG2_0 && op->src[0]->type != GGML_TYPE_WTG_A &&
                    op->src[0]->type != GGML_TYPE_NVFP4 &&
                    op->src[0]->type != GGML_TYPE_TQ1_0 &&
                    op->src[0]->type != GGML_TYPE_F8_E4M3;

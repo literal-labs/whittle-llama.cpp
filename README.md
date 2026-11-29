@@ -1,6 +1,6 @@
 # whittle-llama.cpp
 
-[llama.cpp](https://github.com/ggml-org/llama.cpp) with Whittle's ternary-grouped weights (WTG) on the CPU and
+[llama.cpp](https://github.com/ggml-org/llama.cpp) with Whittle's ternary-grouped weights (WTG2_0) on the CPU and
 on Metal: Whittle 9B (Qwen3.5-9B with every linear layer's weights in {-1, 0, +1}) runs in `llama-cli`,
 `llama-server` and `llama-bench` as one 2.5 GB GGUF. Internal for now.
 
@@ -28,9 +28,15 @@ on the Literal Labs Share drive (1. Engineering / Research / Whittle), into `~/w
 
 | File | Size | For | sha256 |
 |---|---|---|---|
-| `whittle-9b-WTG.gguf` | 2.53 GB | the model | `d3e817ae860c8cd877e34a308bb149be36cc2cca26a105c1e449a1aff32d4a77` |
+| `whittle-9b-WTG2_0.gguf` | 2.53 GB | the model | `d3e817ae860c8cd877e34a308bb149be36cc2cca26a105c1e449a1aff32d4a77` |
 | `mmproj-whittle-9b-bf16.gguf` | 0.92 GB | images (optional): its vision tower, Qwen3.5-9B's | `40b39dabccd1879c0fa7436cff9712010657d7b4f9d063e47da3225fa2dc1d2c` |
 | `mmproj-whittle-9b-q8_0.gguf` | 0.62 GB | the same at 8 bits (optional) | `557481efac3cad6885bf2ff7a4739e005c88b73d056d28310772d39c23ae3455` |
+
+**Names.** Whittle has two ternary weight formats: `WTG2_0`, the 2-bit (P, N) mask pack this fork runs, and
+`WTG1_0`, a dense pack of five trits a byte (1.6 bits a weight), which has no GGUF type here yet. `WTG2_0` was
+called `WTG` before, and the model file `whittle-9b-WTG.gguf`; the type's id (96) is unchanged, so GGUFs made
+under the old name load as they are. The v15841 release folder still has the file as `whittle-9b-WTG.gguf`
+(the same bytes and sha256): rename it to `whittle-9b-WTG2_0.gguf`, or pass the old name to `-m`.
 
 `convert_whittlebin_to_gguf.py` makes the model from a `.whittlebin` ([docs/whittle.md](docs/whittle.md)). The
 mmproj files are upstream's `convert_hf_to_gguf.py --mmproj` of the tower, with the served model's image-size
@@ -45,17 +51,17 @@ thinking mode.
 ## Run it
 
 ```sh
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1                                              # a chat
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1 -p "Explain why the sky is blue." -st         # one prompt, then exit
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf -ngl 99 -fa 1                                            # OpenAI-compatible, http://localhost:8080
+build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa 1                                              # a chat
+build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa 1 -p "Explain why the sky is blue." -st         # one prompt, then exit
+build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa 1 --spec-type draft-mtp --spec-draft-n-max 1   # with its MTP head
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa 1                                            # OpenAI-compatible, http://localhost:8080
 ```
 
 With images (the chat template's image parts, or `--image` on `llama-mtmd-cli`):
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1
-build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1 -c 8192 --image photo.jpg -p "What is in this picture?"
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1
+build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa 1 -c 8192 --image photo.jpg -p "What is in this picture?"
 ```
 
 `llama-mtmd-cli` needs the `-c`: without it the CLI reserves a KV cache for the model's whole 262k context
@@ -75,13 +81,13 @@ pp512, time to first token from 128 to 4,096 tokens, decode at 4k, peak memory, 
 token, which needs `brew install macmon`).
 
 **If you are testing for us:** update and rebuild first, even if you have tested before (`git pull`, then the
-`cmake` lines in [Get it and build it](#get-it-and-build-it)), and put `whittle-9b-WTG.gguf` in
+`cmake` lines in [Get it and build it](#get-it-and-build-it)), and put `whittle-9b-WTG2_0.gguf` in
 `~/whittle-bench/models/`. Then, on mains, Low Power Mode off, other apps closed:
 
 | | Command | About |
 |---|---|---|
-| 1 | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke` | 1 min (battery is fine) |
-| 2 | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf` | 2–3 min on an M5; longer on a Mac without a fan, which waits to cool |
+| 1 | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf --smoke` | 1 min (battery is fine) |
+| 2 | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf` | 2–3 min on an M5; longer on a Mac without a fan, which waits to cool |
 | 3 | with 16 GB of memory or more: step 2 again with `--full` (decode at 16k, 32k and 64k; first token at 16k and 32k) | 10–20 min |
 
 Step 1 should say the parity check passes; send the folder anyway if it doesn't. The
@@ -89,8 +95,8 @@ Step 1 should say the parity check passes; send the folder anyway if it doesn't.
 Mac, which matter more; run those first.
 
 ```sh
-python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf --smoke   # a check, under a minute, battery is fine
-python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG.gguf           # a few minutes (2-3 on an M5), on mains, Mac left alone
+python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf --smoke   # a check, under a minute, battery is fine
+python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf           # a few minutes (2-3 on an M5), on mains, Mac left alone
 python3 scripts/whittle-bench.py --model ... --baseline Qwen3.5-9B-BF16.gguf                  # + the model it was made from
 ```
 
@@ -112,7 +118,7 @@ bench reports that it doesn't fit and measures Whittle alone.
 On an iPhone, the [Whittle engine](https://github.com/literal-labs/whittle-engine)'s iPhone bench builds this
 fork's `llama-bench` into its app and measures the GGUF beside the engine on the same phone. It needs nothing
 beyond the engine's iPhone setup (a Mac with Xcode, an Apple ID, the phone on a cable; see its README) except
-`ios/iphone_setup.sh --with-llama-cpp` and `whittle-9b-WTG.gguf` in `~/whittle-bench/models/`. iPhone apps
+`ios/iphone_setup.sh --with-llama-cpp` and `whittle-9b-WTG2_0.gguf` in `~/whittle-bench/models/`. iPhone apps
 built on upstream llama.cpp cannot load this GGUF: its weight type exists only in this fork.
 
 ## More

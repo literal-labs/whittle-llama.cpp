@@ -1720,7 +1720,7 @@ ggml_tensor * llm_graph_context::build_lora_mm(
           ggml_tensor * cur,
           ggml_tensor * w_s) const {
     // a Hadamard-folded weight reads the transformed input; a LoRA delta lives in the primal basis and reads `cur`
-    ggml_tensor * cur_mm = w->type == GGML_TYPE_WTG ? build_wtg_input(cur) : build_hadamard_input(w, cur);
+    ggml_tensor * cur_mm = w->type == GGML_TYPE_WTG2_0 ? build_wtg_input(cur) : build_hadamard_input(w, cur);
     ggml_tensor * res = ggml_mul_mat(ctx0, w, cur_mm);
 
     if (prec_policy) {

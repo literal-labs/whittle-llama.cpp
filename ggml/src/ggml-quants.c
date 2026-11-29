@@ -5674,7 +5674,7 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
                 GGML_UNUSED(data);
                 GGML_UNUSED(nb);
             } break;
-        case GGML_TYPE_WTG:
+        case GGML_TYPE_WTG2_0:
             {
                 const block_wtg * q = (const block_wtg *) data;
                 for (size_t i = 0; i < nb; ++i) {

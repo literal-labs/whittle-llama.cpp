@@ -2868,7 +2868,7 @@ static int ggml_metal_op_mul_mat_mv(ggml_metal_op_t ctx, int idx) {
 int ggml_metal_op_mul_mat(ggml_metal_op_t ctx, int idx) {
     ggml_tensor * op = ctx->node(idx);
 
-    if (op->src[0]->type == GGML_TYPE_WTG) {
+    if (op->src[0]->type == GGML_TYPE_WTG2_0) {
         return ggml_metal_op_mul_mat_wtg(ctx, idx);
     }
 
