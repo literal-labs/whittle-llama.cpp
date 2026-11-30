@@ -18,7 +18,8 @@ python3 -m pip install -r requirements/requirements-convert_hf_to_gguf.txt
 
 The converter also needs a folder with the model's `config.json`, `tokenizer.json` and
 `tokenizer_config.json`. Whittle 9B shares its tokenizer with
-[Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), so that model's files work:
+[Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), so that model's files work. Any folder will do;
+these commands use `~/models/Qwen3.5-9B`:
 
 ```sh
 hf download Qwen/Qwen3.5-9B config.json tokenizer.json tokenizer_config.json --local-dir ~/models/Qwen3.5-9B
@@ -27,8 +28,8 @@ hf download Qwen/Qwen3.5-9B config.json tokenizer.json tokenizer_config.json --l
 Then convert:
 
 ```sh
-python3 convert_whittlebin_to_gguf.py ~/whittle-bench/models/whittle-9b.whittlebin \
-  --hf-dir ~/models/Qwen3.5-9B --outfile ~/whittle-bench/models/whittle-9b-WTG2_0.gguf
+python3 convert_whittlebin_to_gguf.py ~/models/whittle/whittle-9b.whittlebin \
+  --hf-dir ~/models/Qwen3.5-9B --outfile ~/models/whittle/whittle-9b-WTG2_0.gguf
 ```
 
 | Option | What it does |

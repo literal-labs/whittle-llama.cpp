@@ -34,12 +34,12 @@ doesn't carry upstream's release tags, so the build can't work it out by itself.
 
 The model is on Hugging Face at [literal-labs/whittle-9b](https://huggingface.co/literal-labs/whittle-9b).
 These commands use the [`hf` command-line tool](https://huggingface.co/docs/huggingface_hub/guides/cli)
-(`pip install -U huggingface_hub`) and put the files in `~/whittle-bench/models/`, the folder every Whittle
-guide uses:
+(`pip install -U huggingface_hub`) and put the files in `~/models/whittle/`. Any folder works, but the
+guides use this one, and `scripts/whittle-bench.py` looks there unless you set `WHITTLE_MODELS` to another:
 
 ```sh
-hf download literal-labs/whittle-9b whittle-9b-WTG2_0.gguf SHA256SUMS --local-dir ~/whittle-bench/models
-cd ~/whittle-bench/models && shasum -a 256 -c --ignore-missing SHA256SUMS && cd -
+hf download literal-labs/whittle-9b whittle-9b-WTG2_0.gguf SHA256SUMS --local-dir ~/models/whittle
+cd ~/models/whittle && shasum -a 256 -c --ignore-missing SHA256SUMS && cd -
 ```
 
 | File | Size | What it is for |
@@ -53,7 +53,7 @@ cd ~/whittle-bench/models && shasum -a 256 -c --ignore-missing SHA256SUMS && cd 
 Ask one question and exit:
 
 ```sh
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
+build/bin/llama-cli -m ~/models/whittle/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
   --presence-penalty 1.5 -p "Explain why the sky is blue." -st
 ```
 
@@ -64,7 +64,7 @@ The model thinks before it answers. To skip the thinking, add `--reasoning off` 
 card recommends for that mode:
 
 ```sh
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
+build/bin/llama-cli -m ~/models/whittle/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
   --reasoning off --temp 0.7 --top-p 0.8 --presence-penalty 1.5
 ```
 
@@ -74,7 +74,7 @@ build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa
 allocates the model's full 262,144-token context, about 13 GB, so set one:
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -c 8192 -ngl 99 -fa on --presence-penalty 1.5
+build/bin/llama-server -m ~/models/whittle/whittle-9b-WTG2_0.gguf -c 8192 -ngl 99 -fa on --presence-penalty 1.5
 ```
 
 From another terminal:
@@ -97,8 +97,8 @@ Any OpenAI-compatible client works with the base URL `http://localhost:8080/v1`.
 Download an mmproj file (above) and pass it with `--mmproj`:
 
 ```sh
-build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf \
-  --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf \
+build/bin/llama-mtmd-cli -m ~/models/whittle/whittle-9b-WTG2_0.gguf \
+  --mmproj ~/models/whittle/mmproj-whittle-9b-bf16.gguf \
   -ngl 99 -fa on -c 8192 --image photo.jpg -p "What is in this picture?"
 ```
 
