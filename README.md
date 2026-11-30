@@ -57,6 +57,34 @@ build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa
 build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa 1                                            # OpenAI-compatible, http://localhost:8080
 ```
 
+### Thinking budget
+
+The Whittle engine's server thinks at three efforts, each with a 2,048-token answer reserve: medium (its
+default) and high are the thinking budgets of two of the training evals' output tiers, and low is a quick
+think of 8,192 tokens:
+
+| Effort | Thinking budget | Reply cap |
+|---|---|---|
+| low | 8,192 | 10,240 |
+| medium | 47,104 | 49,152 |
+| high | 79,872 | 81,920 |
+
+`llama-server` thinks without limit by default, inside a 4,096-token context. To serve as the engine
+does at medium, give it the budget, the reply cap, room for both and Qwen's own words for closing the
+thinking early (bash or zsh, for the `$'...'`):
+
+```sh
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa 1 --presence-penalty 1.5 \
+    -c 98304 -ctk q8_0 -ctv q8_0 -n 49152 --reasoning-budget 47104 \
+    --reasoning-budget-message $'\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n'
+```
+
+A request sets its own with `thinking_budget_tokens` (and `max_tokens`), up to high's 79,872 / 81,920,
+which the 96k context holds beside a 16k prompt. The 8-bit KV cache (`-ctk q8_0 -ctv q8_0`) keeps that
+context to about 1.4 GB (2.7 GB at 16 bits); on an 8 GB Mac use `-c 65536`, which holds medium.
+`reasoning_effort` does not set a budget here: `llama-server` hands it to the chat template, and
+Qwen's ignores it.
+
 With images (the chat template's image parts, or `--image` on `llama-mtmd-cli`):
 
 ```sh
