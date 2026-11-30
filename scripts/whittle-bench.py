@@ -44,7 +44,7 @@ measurement that fails (decode at 32k out of GPU memory on an 8 GB Mac, say) is 
 measured, and the rest carries on.
 
 Results land in whittle_bench_<Mac>_<date>/: results.json, summary.md, and csv/ (throughput, ttft, energy,
-memory, one row per number, and device.csv, this Mac's spec). Send the whole folder back. The columns are
+memory, one row per number, and device.csv, this Mac's spec). The columns are
 the Whittle engine's benches' (whittle-engine tools/bench_csv.py), so rows from both append to one table.
 """
 
@@ -841,7 +841,7 @@ def main():
     print(text)
     n = sum(len(r) for k, r in rows.items() if k != "device")
     log(f"wrote {path}, {out / 'summary.md'} and {d} ({n} CSV rows"
-        + ("" if clean else "; a smoke check, on battery or in Low Power Mode, so the device only") + f"). Send the whole {out} folder back.")
+        + ("" if clean else "; a smoke check, on battery or in Low Power Mode, so the device only") + f"). Everything is in {out}.")
 
 
 BIN = None
