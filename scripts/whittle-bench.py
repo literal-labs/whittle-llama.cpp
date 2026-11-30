@@ -300,8 +300,10 @@ def macmon_version():
 
 
 class Power:
-    """macmon pipe sampler (W): CPU + GPU + ANE, summed from macmon's parts (macmon 0.12's all_power adds DRAM, 0.8's
-    does not), the GPU's temperature and clock, and DRAM (ram_power + gpu_ram_power) as the last field."""
+    """macmon pipe sampler (W): CPU + GPU + ANE, summed from macmon's parts (macmon 0.12's all_power adds DRAM and the
+    rest of the SoC, 0.8's does not), the GPU's temperature and clock, DRAM (ram_power + gpu_ram_power), and on macmon
+    0.12 dcs_power (the memory controller and fabric), sys_power (the whole Mac) and dc_in_power (the power supply's
+    input); None for those three on 0.8."""
 
     def __init__(self):
         self.p = subprocess.Popen(["macmon", "pipe", "-i", "200"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -315,7 +317,8 @@ class Power:
                 d = json.loads(line)
                 chip = d["cpu_power"] + d["gpu_power"] + d.get("ane_power", 0.0)
                 self.samples.append((time.time(), chip, d["temp"]["gpu_temp_avg"], d["gpu_freq_mhz"],
-                                     d.get("ram_power", 0.0) + d.get("gpu_ram_power", 0.0)))
+                                     d.get("ram_power", 0.0) + d.get("gpu_ram_power", 0.0),
+                                     d.get("dcs_power"), d.get("sys_power"), d.get("dc_in_power")))
             except (ValueError, KeyError):
                 pass
 
@@ -503,7 +506,19 @@ def bench(model, power, full, smoke, b):
         if w:
             watts = statistics.mean(s[1] for s in w)
             ram = statistics.mean(s[4] for s in w)
+            def mean_of(i):  # a macmon 0.12 field, or None
+                v = [s[i] for s in w if len(s) > i and isinstance(s[i], (int, float))]
+                return statistics.mean(v) if v else None
+            dcs, sysw, dc_in = mean_of(5), mean_of(6), mean_of(7)
+            wider = {"j_per_tok_with_dram": (watts + ram) / x["tps"]}
+            if dcs is not None:
+                wider["j_per_tok_with_dram_dcs"] = (watts + ram + dcs) / x["tps"]
+            if sysw is not None:
+                wider["j_per_tok_system"] = sysw / x["tps"]
+            if dc_in is not None:
+                wider["j_per_tok_wall"] = dc_in / x["tps"]
             b["energy"] = {"tps": x["tps"], "all_w": watts, "idle_w": idle, "j_per_tok": watts / x["tps"], "ram_w": ram,
+                           "dcs_w": dcs, "sys_w": sysw, "dc_in_w": dc_in, **wider,
                            "gpu_mhz": statistics.mean(s[3] for s in w), "busy": idle > IDLE_MAX_W, "busy_top": top}
             log(f"  energy: {x['tps']:.1f} tok/s at {watts:.2f} W (idle {idle:.2f} W): "
                 f"{b['energy']['j_per_tok']:.3f} J/token")
@@ -576,6 +591,15 @@ def csv_rows(res, by):
                                              + (f": {en['ram_w']:.2f} W more" if en.get("ram_w") is not None else "")
                                              + f"; not wall power; no idle subtracted, idle {en['idle_w']:.2f} W) "
                                              f"over {en['tps']:.1f} tok/s, GPU {en['gpu_mhz']:.0f} MHz"})
+            for sfx, key, what in ((", with DRAM", "j_per_tok_with_dram", "CPU + GPU + ANE + DRAM (ram_power + gpu_ram_power)"),
+                                   (", with DRAM and DCS", "j_per_tok_with_dram_dcs",
+                                    "CPU + GPU + ANE + DRAM + DCS (the memory controller and fabric; macmon 0.12)"),
+                                   (", system power", "j_per_tok_system", "sys_power, the whole Mac (macmon 0.12)")):
+                if en.get(key) is not None:
+                    rows["energy"].append({**base, "setting": "New chat, 1,024-token decode" + suf + sfx, "decoding": "plain",
+                                           "sampler": "", "engine": engine, "basis": "", "value": en[key],
+                                           "source": f"{src0}: llama-bench -p 0 -n 1024, macmon {what}; not wall power; no "
+                                                     f"idle subtracted, over {en['tps']:.1f} tok/s"})
         mem = [("New chat", b["tg128"], "llama-bench -p 0 -n 128")] if "tg128" in b and not busy else []
         if (b.get("depth") or {}).get(4096) and not busy:
             mem.append(("4k", b["depth"][4096], "llama-bench -p 0 -n 128 -d 4096"))
