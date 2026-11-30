@@ -46,8 +46,9 @@ above on any Apple-silicon Mac. It writes a readable summary and a set of CSV fi
    brew install macmon
    ```
 
-3. Download `whittle-9b-WTG2_0.gguf` into `~/whittle-bench/models/`
-   ([quick start](../../README.md#download-the-model)).
+3. Download `whittle-9b-WTG2_0.gguf` into `~/models/whittle/`
+   ([quick start](../../README.md#download-the-model)). The bench looks for it there by default. If you keep
+   your models somewhere else, set `WHITTLE_MODELS` to that folder or pass `--model` with the file's path.
 
 4. For the full runs, plug the Mac in, turn Low Power Mode off (**System Settings > Battery**, or
    `sudo pmset -a lowpowermode 0`) and close other apps.
@@ -56,8 +57,8 @@ above on any Apple-silicon Mac. It writes a readable summary and a set of CSV fi
 
 | Step | Command | Time |
 | --- | --- | --- |
-| 1. Smoke test | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf --smoke` | about a minute, on battery or mains |
-| 2. Standard run | `python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf` | 2 to 3 minutes on an M5; longer on a Mac without a fan, which waits to cool down between measurements |
+| 1. Smoke test | `python3 scripts/whittle-bench.py --model ~/models/whittle/whittle-9b-WTG2_0.gguf --smoke` | about a minute, on battery or mains |
+| 2. Standard run | `python3 scripts/whittle-bench.py --model ~/models/whittle/whittle-9b-WTG2_0.gguf` | 2 to 3 minutes on an M5; longer on a Mac without a fan, which waits to cool down between measurements |
 | 3. Long contexts (16 GB of memory or more) | step 2 with `--full` added | 10 to 20 minutes |
 
 The smoke test should report that the parity check passes. The standard run measures:
@@ -100,7 +101,7 @@ driver with this fork's `llama-server`. From a clone of
 ```sh
 python3 tools/device_bench/tg_device_bench.py --backend llama-server \
   --server <path to this fork>/build/bin/llama-server --server-arms plain,mtp1 \
-  --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf --model-id whittle-ternary-9b --out <results folder>
+  --model ~/models/whittle/whittle-9b-WTG2_0.gguf --model-id whittle-ternary-9b --out <results folder>
 ```
 
 `mtp1` drafts one token with the MTP head (`--spec-type draft-mtp`). There is no `mtp2` arm, because drafting
@@ -110,13 +111,14 @@ two tokens is no faster than not drafting in this fork.
 
 To measure the model Whittle 9B was made from in the same way, make a BF16 GGUF of
 [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) (about 18 GB) with upstream's converter and pass it
-as `--baseline`:
+as `--baseline`. The commands below assume the Qwen checkpoint is in `~/models/Qwen3.5-9B`, but any folder
+works:
 
 ```sh
 python3 -m pip install -r requirements/requirements-convert_hf_to_gguf.txt
-python3 convert_hf_to_gguf.py ~/models/Qwen3.5-9B --outtype bf16 --outfile ~/whittle-bench/models/Qwen3.5-9B-BF16.gguf
-python3 scripts/whittle-bench.py --model ~/whittle-bench/models/whittle-9b-WTG2_0.gguf \
-  --baseline ~/whittle-bench/models/Qwen3.5-9B-BF16.gguf
+python3 convert_hf_to_gguf.py ~/models/Qwen3.5-9B --outtype bf16 --outfile ~/models/Qwen3.5-9B-BF16.gguf
+python3 scripts/whittle-bench.py --model ~/models/whittle/whittle-9b-WTG2_0.gguf \
+  --baseline ~/models/Qwen3.5-9B-BF16.gguf
 ```
 
 The baseline needs a Mac with 32 GB of memory or more. On a smaller one, the bench reports that it doesn't
@@ -148,7 +150,8 @@ same text: on an M5, all 84 positions agree.
 
 ### The results
 
-Results go in `whittle_bench_<Mac>_<date>_<energy mode>/`:
+Results go in a new folder, `whittle_bench_<Mac>_<date>_<energy mode>/`, in the directory you ran the bench
+from:
 
 - `summary.md`, to read;
 - `results.json`, everything the run recorded;
@@ -162,12 +165,13 @@ one table. A smoke test, or a run on battery, writes only the device row.
 
 | Option | What it does |
 | --- | --- |
+| `--model <gguf>` | the Whittle GGUF (default `whittle-9b-WTG2_0.gguf` in `$WHITTLE_MODELS`, or in `~/models/whittle`) |
 | `--smoke` | parity, tg128 and pp512 once; fine on battery |
 | `--full` | adds the 16k, 32k and 64k measurements |
 | `--baseline <gguf>` | also measures another GGUF the same way |
 | `--only parity` or `--only bench` | runs one half |
 | `--no-energy` | measures without macmon: no energy numbers and no cool-down |
-| `--out <dir>` | where to write the results |
+| `--out <dir>` | where to write the results (default a `whittle_bench_...` folder in the current directory) |
 | `--bin-dir <dir>` | where `llama-bench` and `llama-whittle-logits` are (default `build/bin`) |
 
 ## On an iPhone
@@ -175,7 +179,7 @@ one table. A smoke test, or a run on battery, writes only the device row.
 The [Whittle engine](https://github.com/literal-labs/whittle-engine)'s iPhone bench can build this fork's
 `llama-bench` into its app and measure the GGUF beside the engine on the same phone, into the same CSV
 columns. Follow the engine's iPhone setup (a Mac with Xcode, an Apple ID and the phone on a cable), run
-`ios/iphone_setup.sh --with-llama-cpp`, and put `whittle-9b-WTG2_0.gguf` in `~/whittle-bench/models/`.
+`ios/iphone_setup.sh --with-llama-cpp`, and put `whittle-9b-WTG2_0.gguf` in `~/models/whittle/`.
 
 iPhone apps built on upstream llama.cpp can't load this GGUF, because its weight type exists only in this
 fork.

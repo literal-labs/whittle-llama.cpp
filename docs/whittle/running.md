@@ -2,12 +2,12 @@
 
 Whittle 9B runs in the usual llama.cpp tools. This page covers the settings that matter for this model.
 The commands assume you have [built the fork](build.md) and downloaded `whittle-9b-WTG2_0.gguf` into
-`~/whittle-bench/models/` (see the [quick start](../../README.md#download-the-model)).
+`~/models/whittle/` (see the [quick start](../../README.md#download-the-model)).
 
 ## In the terminal
 
 ```sh
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on --presence-penalty 1.5
+build/bin/llama-cli -m ~/models/whittle/whittle-9b-WTG2_0.gguf -ngl 99 -fa on --presence-penalty 1.5
 ```
 
 That starts an interactive chat. To ask one question and exit, add `-p "your question" -st`.
@@ -17,7 +17,7 @@ That starts an interactive chat. To ask one question and exit, add `-p "your que
 ## As a server
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -c 8192 -ngl 99 -fa on --presence-penalty 1.5
+build/bin/llama-server -m ~/models/whittle/whittle-9b-WTG2_0.gguf -c 8192 -ngl 99 -fa on --presence-penalty 1.5
 ```
 
 Open <http://localhost:8080> for the chat UI, or call the OpenAI-compatible API:
@@ -63,7 +63,7 @@ of tokens.
 Whittle 9B reasons before it answers by default. To turn that off:
 
 ```sh
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
+build/bin/llama-cli -m ~/models/whittle/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
   --reasoning off --temp 0.7 --top-p 0.8 --presence-penalty 1.5
 ```
 
@@ -88,7 +88,7 @@ To serve the way the engine does at medium, give `llama-server` the budget, the 
 room for both, and Qwen's own wording for ending the thinking early:
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on --presence-penalty 1.5 \
+build/bin/llama-server -m ~/models/whittle/whittle-9b-WTG2_0.gguf -ngl 99 -fa on --presence-penalty 1.5 \
   -c 98304 -ctk q8_0 -ctv q8_0 -n 49152 --reasoning-budget 47104 \
   --reasoning-budget-message $'\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n'
 ```
@@ -116,7 +116,7 @@ The GGUF includes Whittle 9B's multi-token-prediction (MTP) head, which drafts t
 pass can check two. Turn it on with:
 
 ```sh
-build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
+build/bin/llama-cli -m ~/models/whittle/whittle-9b-WTG2_0.gguf -ngl 99 -fa on \
   --presence-penalty 1.5 --spec-type draft-mtp --spec-draft-n-max 1
 ```
 

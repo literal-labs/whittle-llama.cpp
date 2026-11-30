@@ -16,14 +16,14 @@ Both scored the same on A-OKVQA (below), so the 8-bit file is a reasonable choic
 memory.
 
 ```sh
-hf download literal-labs/whittle-9b mmproj-whittle-9b-bf16.gguf --local-dir ~/whittle-bench/models
+hf download literal-labs/whittle-9b mmproj-whittle-9b-bf16.gguf --local-dir ~/models/whittle
 ```
 
 ## From the terminal
 
 ```sh
-build/bin/llama-mtmd-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf \
-  --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf \
+build/bin/llama-mtmd-cli -m ~/models/whittle/whittle-9b-WTG2_0.gguf \
+  --mmproj ~/models/whittle/mmproj-whittle-9b-bf16.gguf \
   -ngl 99 -fa on -c 8192 --image photo.jpg -p "What is in this picture?"
 ```
 
@@ -35,8 +35,8 @@ than Metal lets one process use on a 16 GB Mac. The request then fails with "Ins
 ## From the server
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -c 8192 \
-  --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa on --presence-penalty 1.5
+build/bin/llama-server -m ~/models/whittle/whittle-9b-WTG2_0.gguf -c 8192 \
+  --mmproj ~/models/whittle/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa on --presence-penalty 1.5
 ```
 
 Without `-c`, `llama-server` allocates the model's full 262,144-token context (about 13 GB), so set one. Send images as `image_url` parts in

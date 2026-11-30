@@ -57,6 +57,7 @@ import json
 import platform
 import re
 import shutil
+import os
 import statistics
 import struct
 import subprocess
@@ -67,6 +68,9 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+# where the Whittle models live: $WHITTLE_MODELS, else ~/models/whittle (the folder the docs download into)
+MODELS = Path(os.environ.get("WHITTLE_MODELS") or "~/models/whittle").expanduser()
+DEFAULT_MODEL = MODELS / "whittle-9b-WTG2_0.gguf"
 REFS = Path(__file__).resolve().parent / "whittle-bench-refs"
 # the Whittle engine's parity text (whittle-engine tools/device_bench/tg_device_bench.py), so the two compare
 DUMP_TEXT = ("The quick brown fox jumps over the lazy dog. In computer science, a hash table is a data "
@@ -724,7 +728,8 @@ def summary(res):
 def main():
     global BIN
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", required=True, help="the Whittle GGUF (convert_whittlebin_to_gguf.py's output)")
+    ap.add_argument("--model", default=str(DEFAULT_MODEL),
+                    help="the Whittle GGUF (default: %(default)s, from $WHITTLE_MODELS or ~/models/whittle)")
     ap.add_argument("--baseline", help="also measure this GGUF the same way, e.g. Qwen3.5-9B-BF16.gguf, the model Whittle "
                                        "was made from (it needs a Mac whose GPU may use about 19 GB)")
     ap.add_argument("--baseline-model-id", help="the baseline's model column in the CSVs (default: from its general.name, "
