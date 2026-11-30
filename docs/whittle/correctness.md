@@ -47,7 +47,7 @@ repository, and `llama-whittle-logits` as in [Building](build.md). The compare s
 ```sh
 IDS=$(build/bin/llama-whittle-logits -m whittle-9b-WTG2_0.gguf -p "some text" --tokenize)
 build/bin/llama-whittle-logits -m whittle-9b-WTG2_0.gguf --ids "$IDS" --dump fork.f32 -ngl 99
-tg_cli whittle-9b.whittlebin --ids "$IDS" --dump engine.f32 --metal
+tg_cli whittle-9b-WTG2_0.whittlebin --ids "$IDS" --dump engine.f32 --metal
 python3 examples/whittle-logits/compare.py engine.f32 fork.f32 --ids "$IDS"
 ```
 

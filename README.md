@@ -32,13 +32,19 @@ doesn't carry upstream's release tags, so the build can't work it out by itself.
 
 ### Download the model
 
-The model is on Hugging Face at [literal-labs/whittle-9b](https://huggingface.co/literal-labs/whittle-9b).
-These commands use the [`hf` command-line tool](https://huggingface.co/docs/huggingface_hub/guides/cli)
+The GGUF files are on Hugging Face at
+[literal-labs/whittle-9b-gguf](https://huggingface.co/literal-labs/whittle-9b-gguf). These commands use the
+[`hf` command-line tool](https://huggingface.co/docs/huggingface_hub/guides/cli)
 (`pip install -U huggingface_hub`) and put the files in `~/models/whittle/`. Any folder works, but the
-guides use this one, and `scripts/whittle-bench.py` looks there unless you set `WHITTLE_MODELS` to another:
+guides use this one, and `scripts/whittle-bench.py` looks there unless you set `WHITTLE_MODELS` to another.
+
+Whittle 9B is gated. Before your first download, open
+[its Hugging Face page](https://huggingface.co/literal-labs/whittle-9b-gguf) while signed in, accept the
+Literal Labs Non-Production Licence (access is granted straight away), then log in once with
+`hf auth login`.
 
 ```sh
-hf download literal-labs/whittle-9b whittle-9b-WTG2_0.gguf SHA256SUMS --local-dir ~/models/whittle
+hf download literal-labs/whittle-9b-gguf whittle-9b-WTG2_0.gguf SHA256SUMS --local-dir ~/models/whittle
 cd ~/models/whittle && shasum -a 256 -c --ignore-missing SHA256SUMS && cd -
 ```
 
