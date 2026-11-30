@@ -35,11 +35,11 @@ than Metal lets one process use on a 16 GB Mac. The request then fails with "Ins
 ## From the server
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf \
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -c 8192 \
   --mmproj ~/whittle-bench/models/mmproj-whittle-9b-bf16.gguf -ngl 99 -fa on --presence-penalty 1.5
 ```
 
-`llama-server` defaults to a 4,096-token context, so it needs no `-c`. Send images as `image_url` parts in
+Without `-c`, `llama-server` allocates the model's full 262,144-token context (about 13 GB), so set one. Send images as `image_url` parts in
 a chat message, as with the OpenAI API, or attach them in the chat UI:
 
 ```sh

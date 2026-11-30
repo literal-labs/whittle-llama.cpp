@@ -23,7 +23,7 @@ You need an Apple-silicon Mac with the Xcode command-line tools and CMake (`brew
 git clone --branch whittle https://github.com/literal-labs/whittle-llama.cpp.git
 cd whittle-llama.cpp
 HF_UI_VERSION=b12484 cmake -B build
-cmake --build build --config Release -j --target llama-cli llama-server llama-mtmd-cli llama-bench
+cmake --build build --config Release -j --target llama-cli llama-server llama-mtmd-cli llama-bench llama-whittle-logits
 ```
 
 `HF_UI_VERSION` tells the build which release of llama-server's chat UI to download. A clone of this fork
@@ -70,10 +70,11 @@ build/bin/llama-cli -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa
 
 ### Serve it
 
-`llama-server` gives you an OpenAI-compatible API and a chat UI at <http://localhost:8080>:
+`llama-server` gives you an OpenAI-compatible API and a chat UI at <http://localhost:8080>. Without `-c` it
+allocates the model's full 262,144-token context, about 13 GB, so set one:
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on --presence-penalty 1.5
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -c 8192 -ngl 99 -fa on --presence-penalty 1.5
 ```
 
 From another terminal:
@@ -81,8 +82,13 @@ From another terminal:
 ```sh
 curl http://localhost:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"messages": [{"role": "user", "content": "Write a haiku about ternary weights."}]}'
+  -d '{"messages": [{"role": "user", "content": "Write a haiku about ternary weights."}],
+       "chat_template_kwargs": {"enable_thinking": false},
+       "temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0}'
 ```
+
+Thinking is on by default and has no budget unless you set one; this example turns it off, with the model
+card's non-thinking sampler, so the reply comes straight back. [Running](docs/whittle/running.md) covers thinking budgets.
 
 Any OpenAI-compatible client works with the base URL `http://localhost:8080/v1`.
 

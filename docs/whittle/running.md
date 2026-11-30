@@ -17,7 +17,7 @@ That starts an interactive chat. To ask one question and exit, add `-p "your que
 ## As a server
 
 ```sh
-build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -ngl 99 -fa on --presence-penalty 1.5
+build/bin/llama-server -m ~/whittle-bench/models/whittle-9b-WTG2_0.gguf -c 8192 -ngl 99 -fa on --presence-penalty 1.5
 ```
 
 Open <http://localhost:8080> for the chat UI, or call the OpenAI-compatible API:
@@ -72,9 +72,9 @@ To keep thinking but cap its length, pass `--reasoning-budget` with a number of 
 
 ## Thinking budget
 
-By default, `llama-server` lets the model think for as long as it likes, inside a 4,096-token context. The
-[Whittle engine](https://github.com/literal-labs/whittle-engine)'s server instead offers three efforts. Each
-caps the thinking and keeps 2,048 tokens in reserve for the answer:
+By default, `llama-server` lets the model think for as long as it likes, up to the context size. The
+[Whittle engine](https://github.com/literal-labs/whittle-engine)'s server instead offers efforts: off, low,
+medium (its default), high and max (no limit). Low, medium and high each cap the thinking and keeps 2,048 tokens in reserve for the answer:
 
 | Effort | Thinking budget | Reply cap |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ caps the thinking and keeps 2,048 tokens in reserve for the answer:
 | medium (the engine's default) | 47,104 | 49,152 |
 | high | 79,872 | 81,920 |
 
-Medium and high are the budgets Whittle 9B was evaluated with. Low is for a quick think.
+Medium and high are 48k- and 80k-token replies less the answer reserve. Low is for a quick think.
 
 To serve the way the engine does at medium, give `llama-server` the budget, the reply cap, a context with
 room for both, and Qwen's own wording for ending the thinking early:
@@ -132,6 +132,7 @@ draft runs different attention and DeltaNet kernels from a one-token step, so ne
 The model file is 2.5 GB. The rest of the memory goes on the KV cache, which grows with the context
 length. The model supports a 262,144-token context, and a full-length cache at 16 bits takes about 7.2 GB.
 
-`llama-server` defaults to a 4,096-token context. If a tool runs out of memory on a smaller Mac (Metal
-reports "Insufficient Memory"), set the context yourself with `-c`, for example `-c 8192`.
+Without `-c`, `llama-server` allocates the full 262,144-token context, about 13 GB in all. If a tool runs out
+of memory on a smaller Mac (Metal reports "Insufficient Memory"), set the context yourself with `-c`, for
+example `-c 8192`.
 [Images](images.md) has the case where this bites most often.
