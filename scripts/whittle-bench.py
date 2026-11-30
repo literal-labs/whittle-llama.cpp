@@ -18,9 +18,24 @@ What it runs:
   and 4,096 prompt tokens (llama-bench -p P -n 0); decode at depth 4k (--full, as whittle-engine's benches:
   time to first token at 16k and 32k, decode at 16k, 32k and 64k); the
   process's peak memory at a new chat and at 4k; and, with macmon (brew install macmon; required unless
-  --no-energy), the chip's energy
-  per token over a 1,024-token decode. Each model in turn; the GPU cools below 50 C before every
-  measurement when macmon is there.
+  --no-energy), energy per token over a 1,024-token decode from a new chat (llama-bench -p 0 -n 1024), the
+  headline measurement of the Mac energy protocol (whittle-engine tools/mac_energy/run_suite.sh), on every
+  basis: CPU + GPU, CPU + GPU + ANE, with DRAM, with DRAM and DCS, the Mac's system power and the power
+  supply's input. CPU + GPU and with DRAM are the headline bases; system power and the supply's input are
+  supporting data, counted only with the battery not charging (connect the charger straight to the Mac, no
+  USB-C hub or dock: through one, dc_in_power has read bogus). Each model in turn; the GPU cools below 50 C
+  before every measurement when macmon is there.
+
+Prompt sets and drafting are not run here: there is no second prompt runner in this fork. The protocol's prompt
+sets (4 copy-heavy, 8 everyday, 4 coding-agent prompts, thinking off, greedy, 256 tokens a prompt) run for a GGUF
+of this fork through whittle-engine's shared driver, with this fork's llama-server:
+
+    python3 tools/device_bench/tg_device_bench.py --backend llama-server \
+        --server <this fork>/build/bin/llama-server --server-arms plain,mtp1 \
+        --model whittle-9b-WTG2_0.gguf --model-id whittle-ternary-9b --out <dir>
+
+Drafting here is --spec-type draft-mtp with 1 draft (mtp1); 2 drafts are no faster than none on this fork, so
+the protocol's arms for it are plain and mtp1.
 
 The bench refuses to start on battery or in Low Power Mode (it caps the GPU's clock). With macmon, an
 idle-power check before each model's measurements and before its energy run flags them BUSY when
@@ -66,6 +81,7 @@ DEPTH_NAME = {4096: "4k", 16384: "16k", 32768: "32k", 65536: "64k"}
 COOL_C, COOL_MAX_S = 50.0, 600
 COOL_WINDOW_S = 5  # the GPU's temperature is the highest over this many seconds: macmon leaves it out of some reads
 NO_TEMP_S = 30     # no GPU temperature from macmon for this long: measure without waiting for one
+SMC_MIN_S = 3.0  # sys_power and dc_in_power come from the SMC, which lags the load: shorter windows don't count them
 IDLE_MAX_W = 2.0  # a Mac at rest draws well under 1 W; above this before an energy run, something else is working
 MODEL_IDS = {"whittle": "whittle-ternary-9b", "baseline": "qwen35-9b"}
 # A GGUF's model, from its general.name: the model column of its rows (as whittle-engine tools/bench_csv.py).
@@ -318,7 +334,8 @@ class Power:
                 chip = d["cpu_power"] + d["gpu_power"] + d.get("ane_power", 0.0)
                 self.samples.append((time.time(), chip, d["temp"]["gpu_temp_avg"], d["gpu_freq_mhz"],
                                      d.get("ram_power", 0.0) + d.get("gpu_ram_power", 0.0),
-                                     d.get("dcs_power"), d.get("sys_power"), d.get("dc_in_power")))
+                                     d.get("dcs_power"), d.get("sys_power"), d.get("dc_in_power"),
+                                     d["cpu_power"] + d["gpu_power"], d.get("battery_charging"), d.get("battery_plugged")))
             except (ValueError, KeyError):
                 pass
 
@@ -510,13 +527,23 @@ def bench(model, power, full, smoke, b):
                 v = [s[i] for s in w if len(s) > i and isinstance(s[i], (int, float))]
                 return statistics.mean(v) if v else None
             dcs, sysw, dc_in = mean_of(5), mean_of(6), mean_of(7)
-            wider = {"j_per_tok_with_dram": (watts + ram) / x["tps"]}
+            wider = {"j_per_tok_cpu_gpu": statistics.mean(s[8] for s in w) / x["tps"],
+                     "j_per_tok_with_dram": (watts + ram) / x["tps"]}
             if dcs is not None:
                 wider["j_per_tok_with_dram_dcs"] = (watts + ram + dcs) / x["tps"]
-            if sysw is not None:
+            # the Mac's system power and the power supply's input: supporting data, only with the battery not
+            # charging (charging shows in both) and the charger plugged in throughout, over a window long enough
+            # for the SMC's lag (macmon 0.12.1 reads sys_power a sample after dc_in_power)
+            charging = any(s[9] for s in w if s[9] is not None)
+            unplugged = any(s[10] is False for s in w)
+            short = w[-1][0] - w[0][0] < SMC_MIN_S
+            why = ("the battery was charging" if charging else f"a window under {SMC_MIN_S:.0f} s" if short else None)
+            if sysw is not None and not why:
                 wider["j_per_tok_system"] = sysw / x["tps"]
-            if dc_in is not None:
-                wider["j_per_tok_wall"] = dc_in / x["tps"]
+            if dc_in is not None and not (why or unplugged):
+                wider["j_per_tok_dc_in"] = dc_in / x["tps"]
+            if why or unplugged:
+                wider["wider_not_valid"] = why or "the charger was unplugged"
             b["energy"] = {"tps": x["tps"], "all_w": watts, "idle_w": idle, "j_per_tok": watts / x["tps"], "ram_w": ram,
                            "dcs_w": dcs, "sys_w": sysw, "dc_in_w": dc_in, **wider,
                            "gpu_mhz": statistics.mean(s[3] for s in w), "busy": idle > IDLE_MAX_W, "busy_top": top}
@@ -591,13 +618,20 @@ def csv_rows(res, by):
                                              + (f": {en['ram_w']:.2f} W more" if en.get("ram_w") is not None else "")
                                              + f"; not wall power; no idle subtracted, idle {en['idle_w']:.2f} W) "
                                              f"over {en['tps']:.1f} tok/s, GPU {en['gpu_mhz']:.0f} MHz"})
-            for sfx, key, what in ((", with DRAM", "j_per_tok_with_dram", "CPU + GPU + ANE + DRAM (ram_power + gpu_ram_power)"),
+            for sfx, key, what in ((", CPU and GPU only", "j_per_tok_cpu_gpu", "cpu_power + gpu_power (what "
+                                    "powermetrics-based figures measure)"),
+                                   (", with DRAM", "j_per_tok_with_dram", "CPU + GPU + ANE + DRAM (ram_power + gpu_ram_power)"),
                                    (", with DRAM and DCS", "j_per_tok_with_dram_dcs",
                                     "CPU + GPU + ANE + DRAM + DCS (the memory controller and fabric; macmon 0.12)"),
-                                   (", system power", "j_per_tok_system", "sys_power, the whole Mac (macmon 0.12)")):
-                if en.get(key) is not None:
+                                   (", system power", "j_per_tok_system", "sys_power, the whole Mac (macmon 0.12), battery "
+                                    "not charging; supporting data, not a headline basis"),
+                                   (", power supply input", "j_per_tok_dc_in", "dc_in_power, the DC power the Mac draws "
+                                    "from its power supply (macmon 0.12), battery not charging, the charger straight into "
+                                    "the Mac; supporting data, not a headline basis")):
+                if en.get(key, en.get(key.replace("_dc_in", "_wall"))) is not None:  # "_wall": its name in older results
                     rows["energy"].append({**base, "setting": "New chat, 1,024-token decode" + suf + sfx, "decoding": "plain",
-                                           "sampler": "", "engine": engine, "basis": "", "value": en[key],
+                                           "sampler": "", "engine": engine, "basis": "",
+                                           "value": en.get(key, en.get(key.replace("_dc_in", "_wall"))),
                                            "source": f"{src0}: llama-bench -p 0 -n 1024, macmon {what}; not wall power; no "
                                                      f"idle subtracted, over {en['tps']:.1f} tok/s"})
         mem = [("New chat", b["tg128"], "llama-bench -p 0 -n 128")] if "tg128" in b and not busy else []
