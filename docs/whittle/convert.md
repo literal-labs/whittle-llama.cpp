@@ -1,7 +1,7 @@
 # Converting a model
 
 You don't need this page to run Whittle 9B: the GGUF and the mmproj files are ready to download from
-[Hugging Face](https://huggingface.co/literal-labs/whittle-9b). It is for checking how they were made, or for
+[Hugging Face](https://huggingface.co/literal-labs/whittle-9b-gguf). It is for checking how they were made, or for
 converting a Whittle checkpoint yourself.
 
 ## The model GGUF
@@ -25,10 +25,17 @@ these commands use `~/models/Qwen3.5-9B`:
 hf download Qwen/Qwen3.5-9B config.json tokenizer.json tokenizer_config.json --local-dir ~/models/Qwen3.5-9B
 ```
 
+Download the whittlebin from [literal-labs/whittle-9b](https://huggingface.co/literal-labs/whittle-9b). It is
+gated like the GGUF: open that page, accept the licence, then log in once with `hf auth login`.
+
+```sh
+hf download literal-labs/whittle-9b whittle-9b-WTG2_0.whittlebin --local-dir ~/models/whittle
+```
+
 Then convert:
 
 ```sh
-python3 convert_whittlebin_to_gguf.py ~/models/whittle/whittle-9b.whittlebin \
+python3 convert_whittlebin_to_gguf.py ~/models/whittle/whittle-9b-WTG2_0.whittlebin \
   --hf-dir ~/models/Qwen3.5-9B --outfile ~/models/whittle/whittle-9b-WTG2_0.gguf
 ```
 

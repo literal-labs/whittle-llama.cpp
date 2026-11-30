@@ -5,7 +5,7 @@ only want text, you don't need it, and you save the memory it takes.
 
 ## The mmproj files
 
-Both are on [Hugging Face](https://huggingface.co/literal-labs/whittle-9b), beside the model:
+Both are on [Hugging Face](https://huggingface.co/literal-labs/whittle-9b-gguf), beside the model GGUF:
 
 | File | Size | Notes |
 | --- | --- | --- |
@@ -15,8 +15,12 @@ Both are on [Hugging Face](https://huggingface.co/literal-labs/whittle-9b), besi
 Both scored the same on A-OKVQA (below), so the 8-bit file is a reasonable choice on a Mac with little
 memory.
 
+Whittle 9B is gated. If you haven't downloaded it before, open
+[its Hugging Face page](https://huggingface.co/literal-labs/whittle-9b-gguf), accept the licence, then log in
+once with `hf auth login`.
+
 ```sh
-hf download literal-labs/whittle-9b mmproj-whittle-9b-bf16.gguf --local-dir ~/models/whittle
+hf download literal-labs/whittle-9b-gguf mmproj-whittle-9b-bf16.gguf --local-dir ~/models/whittle
 ```
 
 ## From the terminal
