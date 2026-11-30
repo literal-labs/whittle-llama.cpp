@@ -1,0 +1,21 @@
+whittle-llama.cpp
+Copyright 2026 Literal Labs
+
+Licensed by Literal Labs under the Literal Labs Non-Production Licence (version 1.0)
+
+This repository is a fork of llama.cpp (https://github.com/ggml-org/llama.cpp), based on
+upstream commit 8b8ca4c (release b12484). It holds two kinds of code under two licences:
+
+  - llama.cpp and ggml, as published upstream, remain under the MIT License in LICENSE,
+    with the ggml authors' copyright.
+
+  - Literal Labs' changes are licensed under the Literal Labs Non-Production Licence
+    (version 1.0) in LICENSE-WHITTLE.md. They are every change this branch makes after
+    upstream commit 8b8ca4c: the files it adds (among them convert_whittlebin_to_gguf.py,
+    ggml/src/ggml-metal/kernels/whittle.metal, examples/whittle-logits/, scripts/whittle-bench.py,
+    scripts/whittle-bench-refs/, docs/whittle/ and media/whittle/) and its changes to
+    upstream files (the WTG2_0 type in ggml, its CPU and Metal operations, gguf-py, model
+    loading in src/ and include/, the Qwen3.5 graph, test-backend-ops and the README).
+    `git diff 8b8ca4c` shows them all.
+
+The Whittle 9B model is also under the Literal Labs Non-Production Licence (version 1.0).

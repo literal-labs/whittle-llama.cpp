@@ -141,6 +141,9 @@ Vulkan and the other backends don't have `WTG2_0` kernels yet and fall back to t
 
 ## Licence
 
-The code is MIT-licensed, like llama.cpp: see [LICENSE](LICENSE), which keeps the ggml authors'
-copyright. The Whittle 9B weights are under the
-[Literal Labs Non-Production Licence](https://www.literal-labs.ai/about/non-production-licence.html).
+llama.cpp's own code stays under the MIT License, in [LICENSE](LICENSE) with the ggml authors'
+copyright. Literal Labs' changes in this fork, and the Whittle 9B model, are licensed under the
+[Literal Labs Non-Production Licence (version 1.0)](LICENSE-WHITTLE.md): you may use them for research,
+testing, non-commercial development and internal evaluation, but not in production or for commercial
+gain. For any other use, contact [service@literal-labs.ai](mailto:service@literal-labs.ai).
+[NOTICE](NOTICE) says which code is which.
