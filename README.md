@@ -103,6 +103,13 @@ python3 scripts/whittle-bench.py --model ... --baseline Qwen3.5-9B-BF16.gguf    
 Results land in `whittle_bench_<Mac>_<date>/`: `summary.md` to read, and `csv/` with every number as a row and
 the Mac's spec in `device.csv`. Zip the whole folder and send it to whoever asked you to test.
 
+Energy is the Mac energy protocol's headline measurement: a 1,024-token decode from a new chat, on every basis
+(CPU + GPU, with ANE, with DRAM, with DRAM and DCS, the Mac's system power and the power supply's input; the
+last two are supporting data, only with the battery not charging, so connect the charger straight to the Mac, no
+hub or dock). The protocol's prompt sets with drafting (`--spec-type draft-mtp`, 1 draft; 2 are no faster than
+none here) run through the Whittle engine's `tools/device_bench/tg_device_bench.py --backend llama-server
+--server build/bin/llama-server --server-arms plain,mtp1`, the same driver every other engine's prompt sets use.
+
 It refuses to measure on battery or in Low Power Mode, which caps the GPU's clock (turn it off in **System
 Settings > Battery**, or `sudo pmset -a lowpowermode 0`). Before each model's measurements it checks that the Mac
 is idle (the chip under 2 W); if not, the numbers are flagged BUSY in `summary.md` and kept out of the CSVs, and
