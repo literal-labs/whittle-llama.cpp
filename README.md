@@ -151,6 +151,10 @@ Vulkan and the other backends don't have `WTG2_0` kernels yet and fall back to t
 - [Upstream llama.cpp README](https://github.com/ggml-org/llama.cpp/blob/master/README.md) and
   [docs](docs/build.md) for everything that isn't Whittle-specific
 
+## Work with us
+
+We're hiring at every level: research scientists and research engineers; frontend, backend, full stack and embedded engineers; and DevOps and cloud infrastructure engineers. [See careers](https://www.literal-labs.ai/careers/?ref=github).
+
 ## Licence
 
 llama.cpp's own code stays under the MIT License, in [LICENSE](LICENSE) with the ggml authors'
